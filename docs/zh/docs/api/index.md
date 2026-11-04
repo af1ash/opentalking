@@ -134,3 +134,8 @@ FastAPI 自动生成完整的 OpenAPI 3.x 规范，可通过以下端点访问�
 | `apps/api/routes/events.py` | `/sessions/{id}/events`（SSE） |
 | `apps/api/schemas/session.py` | 会话的请求与响应模型。 |
 | `apps/api/schemas/avatar.py` | `AvatarSummary` 响应模型。 |
+
+## 形象动作视频
+
+- `GET /avatars/{avatar_id}/actions`：返回 `{ "items": [{ "id": "actions/wave.mp4", "name": "wave", "kind": "video", "url": "/avatars/presenter/actions/media/actions/wave.mp4" }] }`。从当前形象的 `actions`、`motions`、`videos`、`source` 子目录和已有预览视频发现素材。
+- `GET /avatars/{avatar_id}/actions/media/{asset_path}`：按媒体类型返回已发现的动作视频。形象不存在或路径不属于该形象动作库时返回 HTTP 404。

@@ -97,3 +97,13 @@ Check provider credentials, voice id, and network access. Cloud TTS failures hap
 ### Result Does Not Preview
 
 Read the page error first, then inspect API logs. If generation succeeded but playback fails, confirm that the browser supports the returned video codec.
+
+## Timeline workspace
+
+The new **时间线制作** (Timeline) tab keeps the original Video Creation workspace available. Use the avatar picker on the left to select an avatar and refresh its avatar media library. The server discovers videos in the avatar's `actions/`, `motions/`, `videos/`, and `source/` directories, along with its existing preview video. Local imports remain in the current page and are not uploaded.
+
+The center uses a unified canvas for composition and timeline playback, with shared playback controls and tabs for composition and timeline settings; generation settings and buttons move to the right. Select an action, choose its target video track, then click the available asset to add it. Synthesized narration previews, dialogue previews, uploaded audio, and completed generation results become available for the timeline. Audio can also be imported directly.
+
+The timeline has two video tracks and one audio track. Clips append sequentially on their track; edit their start times, remove clips, seek, or preview the whole sequence. Video 2 covers Video 1 during overlaps. Video source audio is muted; the audio track plays independently. Switching avatars clears the sequence and selected assets. Editing state is page-local; project saving and timeline video export are not supported. The generation button still creates the original offline video job. Media must be supported by the browser; actual browser playback has not yet been verified.
+
+`GET /avatars/{avatar_id}/actions` returns `{items: [{id, name, kind: "video", url}]}`. Each URL addresses `GET /avatars/{avatar_id}/actions/media/{asset_path}`, restricted to discovered videos belonging to the selected avatar.

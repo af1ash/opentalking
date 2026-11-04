@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { VideoTimeline, type TimelineSource } from "./VideoTimeline";
 import { BailianVoiceClone } from "./BailianVoiceClone";
 import type { FasterLivePortraitConfig } from "./SettingsPanel";
 import {
@@ -62,6 +63,7 @@ type DuoDialogRole = DuoDialogLine["role"];
 type DuoDialogSpeakers = Record<DuoDialogRole, DuoDialogSpeakerTTS>;
 
 type VideoCreationWorkspaceProps = {
+  timelineMode?: boolean;
   avatars: AvatarSummary[];
   avatarId: string;
   sceneBackgrounds: SceneBackgroundAsset[];
@@ -453,6 +455,7 @@ function sceneBackgroundUrl(background: SceneBackgroundAsset): string {
 }
 
 export function VideoCreationWorkspace({
+  timelineMode = false,
   avatars,
   avatarId,
   sceneBackgrounds,
@@ -479,6 +482,22 @@ export function VideoCreationWorkspace({
   fasterliveportraitConfig,
   onFasterLivePortraitConfigChange,
 }: VideoCreationWorkspaceProps) {
+  const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
+  const [timelineSources, setTimelineSources] = useState<TimelineSource[]>([]);
+  const timelineUrls = useRef<string[]>([]);
+  useEffect(() => {
+    setTimelineSources([]);
+    return () => {
+      timelineUrls.current.forEach((url) => URL.revokeObjectURL(url));
+      timelineUrls.current = [];
+    };
+  }, [avatarId]);
+  useEffect(() => {
+    if (!avatarPickerOpen) return;
+    const close = (event: KeyboardEvent) => { if (event.key === "Escape") setAvatarPickerOpen(false); };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [avatarPickerOpen]);
   const selectedAvatar = avatars.find((avatar) => avatar.id === avatarId) ?? avatars[0] ?? null;
   const [creationMode, setCreationMode] = useState<VideoCreationMode>("spoken_video");
   const [referenceDurationSec, setReferenceDurationSec] = useState<(typeof REFERENCE_DURATION_OPTIONS)[number]["value"]>(10);
@@ -834,6 +853,11 @@ export function VideoCreationWorkspace({
         }
         const url = URL.createObjectURL(blob);
         ttsPreviewUrlRef.current = url;
+      if (timelineMode) {
+        const timelineUrl = URL.createObjectURL(blob);
+        timelineUrls.current.push(timelineUrl);
+        setTimelineSources((items) => [...items, { id: crypto.randomUUID(), name: "生成的口播音频", url: timelineUrl, kind: "audio" }]);
+      }
         const audio = ttsPreviewAudioRef.current ?? new Audio();
         ttsPreviewAudioRef.current = audio;
         audio.src = url;
@@ -880,6 +904,11 @@ export function VideoCreationWorkspace({
       }
       const url = URL.createObjectURL(blob);
       ttsPreviewUrlRef.current = url;
+      if (timelineMode) {
+        const timelineUrl = URL.createObjectURL(blob);
+        timelineUrls.current.push(timelineUrl);
+        setTimelineSources((items) => [...items, { id: crypto.randomUUID(), name: "生成的口播音频", url: timelineUrl, kind: "audio" }]);
+      }
       const audio = ttsPreviewAudioRef.current ?? new Audio();
       ttsPreviewAudioRef.current = audio;
       audio.src = url;
@@ -892,7 +921,7 @@ export function VideoCreationWorkspace({
     } finally {
       setTtsPreviewing(false);
     }
-  }, [duoDialogGapMs, duoDialogLines, duoDialogSelected, duoDialogSpeakers, edgeVoice, effectiveIndexTTSConfig, indexttsConfig.emotion_mode, indexttsEmotionAudioFile, onNotify, qwenModel, qwenVoice, showIndexTTSControls, text, ttsProvider]);
+  }, [duoDialogGapMs, duoDialogLines, duoDialogSelected, duoDialogSpeakers, edgeVoice, effectiveIndexTTSConfig, indexttsConfig.emotion_mode, indexttsEmotionAudioFile, onNotify, qwenModel, qwenVoice, showIndexTTSControls, text, ttsProvider, timelineMode]);
 
   const stopActiveVideoJobs = useCallback(async () => {
     try {
@@ -1106,9 +1135,118 @@ export function VideoCreationWorkspace({
     }
   }, [audioFile, audioSource, compositionConfig, createAndMaybePublish, duoDialogAvailable, duoDialogGapMs, duoDialogLines, duoDialogSpeakers, edgeVoice, effectiveIndexTTSConfig, effectiveModel, fasterliveportraitConfig, hlsEndpoint, hlsToken, indexttsConfig.emotion_mode, indexttsEmotionAudioFile, isReferenceVideoMode, models, onExportCreated, onNotify, publishRtmps, qwenModel, qwenVoice, referenceDurationSec, selectedAvatar, showIndexTTSEmotionStrength, showIndexTTSControls, text, title, ttsProvider]);
 
+  const compositionControls = (
+    <div data-testid="video-creation-composition-controls" className="mt-3 space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+            <div>
+              <p className="mb-1.5 text-xs font-semibold text-slate-700">输出画幅</p>
+              <div className="grid grid-cols-3 gap-2">
+                {VIDEO_CREATION_OUTPUT_ASPECTS.map((aspect) => {
+                  const option = VIDEO_CREATION_OUTPUT_SIZES[aspect];
+                  const active = aspect === videoOutputAspect;
+                  return (
+                    <button
+                      key={aspect}
+                      type="button"
+                      onClick={() => setVideoOutputAspect(aspect)}
+                      className={`rounded-md border px-2 py-1.5 text-xs font-semibold transition-colors ${
+                        active
+                          ? "border-cyan-500 bg-cyan-50 text-cyan-700"
+                          : "border-slate-200 bg-white text-slate-600 hover:border-cyan-200 hover:text-cyan-700"
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="rounded-md border border-slate-200 bg-white px-3 py-2.5">
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-slate-700">分辨率</p>
+                <p className="text-[11px] font-medium text-slate-500">上限 {resolutionLabel(maxSelectableOutputResolution)}</p>
+              </div>
+              <select
+                value={selectedOutputResolution}
+                onChange={(event) => setVideoOutputResolution(Number(event.target.value))}
+                className="w-full max-w-xs rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium text-slate-700"
+              >
+                {availableOutputResolutionOptions.map((value) => (
+                  <option key={value} value={value}>{outputResolutionOptionLabel(value, maxSelectableOutputResolution)}</option>
+                ))}
+              </select>
+            </div>
+            <label className="block text-xs font-semibold text-slate-700">
+              本次生成背景
+              <select
+                value={videoBackgroundId ?? ""}
+                onChange={(event) => setVideoBackgroundId(event.target.value || null)}
+                disabled={videoCreationState.backgroundDisabled}
+                className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium text-slate-700 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
+              >
+                <option value="">不使用背景</option>
+                {sceneBackgrounds.map((background) => (
+                  <option key={background.id} value={background.id}>{background.name}</option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-xs font-medium text-slate-600">
+              <span className="mb-1 flex items-center justify-between gap-2">
+                <span>水平位置</span>
+                <span className="tabular-nums">{videoAvatarAdjust.x}px</span>
+              </span>
+              <input
+                type="range"
+                min="-800"
+                max="800"
+                step="4"
+                value={videoAvatarAdjust.x}
+                onChange={(event) => setVideoAvatarAdjust((current) => ({ ...current, x: Number(event.target.value) }))}
+                className="w-full accent-cyan-600"
+              />
+            </label>
+            <label className="block text-xs font-medium text-slate-600">
+              <span className="mb-1 flex items-center justify-between gap-2">
+                <span>垂直位置</span>
+                <span className="tabular-nums">{videoAvatarAdjust.y}px</span>
+              </span>
+              <input
+                type="range"
+                min="-600"
+                max="600"
+                step="4"
+                value={videoAvatarAdjust.y}
+                onChange={(event) => setVideoAvatarAdjust((current) => ({ ...current, y: Number(event.target.value) }))}
+                className="w-full accent-cyan-600"
+              />
+            </label>
+            <label className="block text-xs font-medium text-slate-600">
+              <span className="mb-1 flex items-center justify-between gap-2">
+                <span>人物缩放</span>
+                <span className="tabular-nums">{videoAvatarDisplayScale.toFixed(2)}x</span>
+              </span>
+              <input
+                type="range"
+                min="0.2"
+                max="3"
+                step="0.02"
+                value={videoAvatarAdjust.scale}
+                onChange={(event) => setVideoAvatarAdjust((current) => ({ ...current, scale: Number(event.target.value) }))}
+                className="w-full accent-cyan-600"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => setVideoAvatarAdjust({ x: 0, y: 0, scale: 1 })}
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-cyan-200 hover:text-cyan-700"
+            >
+              重置本次生成构图
+            </button>
+          </div>
+  );
+
   return (
     <main className="flex min-h-0 flex-1 flex-col bg-slate-100 p-4">
-      <div className="grid min-h-0 flex-1 gap-4 xl:grid-cols-[18rem_minmax(28rem,1fr)_minmax(32rem,42rem)]">
+      <div className={`grid min-h-0 flex-1 gap-4 ${timelineMode ? "xl:grid-cols-[16rem_minmax(24rem,1fr)_24rem]" : "xl:grid-cols-[18rem_minmax(28rem,1fr)_minmax(32rem,42rem)]"}`}>
         <section className="min-h-0 overflow-y-auto rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between gap-3">
             <div>
@@ -1161,15 +1299,20 @@ export function VideoCreationWorkspace({
               </button>
             </div>
           ) : null}
-          <div className="mt-4 space-y-2">
+          {timelineMode && <><button type="button" className="mt-4 w-full rounded-lg bg-cyan-600 p-2 text-sm font-semibold text-white" onClick={() => setAvatarPickerOpen(true)}>选择 / 更换形象</button>
+            {selectedAvatar && <div className="mt-3 rounded-lg border p-3"><img className="h-36 w-full object-contain" src={buildApiUrl(`/avatars/${encodeURIComponent(selectedAvatar.id)}/preview`)} alt={selectedAvatar.name ?? selectedAvatar.id} /><p className="mt-2 text-sm font-semibold">{selectedAvatar.name ?? selectedAvatar.id}</p></div>}
+            <VideoTimeline key={selectedAvatar?.id ?? "empty"} avatarId={selectedAvatar?.id ?? ""} sources={timelineSources} libraryOnly onSourceAdded={(source) => setTimelineSources((items) => [...items, source])} />
+          </>}
+          <div role={timelineMode && avatarPickerOpen ? "dialog" : undefined} aria-modal={timelineMode && avatarPickerOpen ? true : undefined} aria-label={timelineMode ? "选择数字人形象" : undefined} className={timelineMode ? (avatarPickerOpen ? "fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 p-6" : "hidden") : "mt-4 space-y-2"}>
+            {timelineMode && <div className="mx-auto max-w-xl rounded-t-xl bg-white p-4"><h2 className="font-semibold">选择数字人形象</h2><button type="button" onClick={() => setAvatarPickerOpen(false)}>关闭</button></div>}
             {avatars.map((avatar) => {
               const selected = selectedAvatar?.id === avatar.id;
               return (
                 <button
                   key={avatar.id}
                   type="button"
-                  onClick={() => onAvatarChange(avatar.id)}
-                  className={`flex w-full items-center gap-3 rounded-lg border p-2 text-left transition ${selected ? "border-cyan-300 bg-cyan-50" : "border-slate-200 bg-white hover:border-slate-300"}`}
+                  onClick={() => { onAvatarChange(avatar.id); setAvatarPickerOpen(false); }}
+                  className={`flex w-full items-center gap-3 rounded-lg border p-2 text-left transition ${timelineMode ? "mx-auto max-w-xl" : ""} ${selected ? "border-cyan-300 bg-cyan-50" : "border-slate-200 bg-white hover:border-slate-300"}`}
                 >
                   {avatar.has_preview_video ? (
                     <video
@@ -1192,7 +1335,7 @@ export function VideoCreationWorkspace({
           </div>
         </section>
 
-        <section className="flex min-h-[30rem] min-w-0 flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
+        <section className={`flex min-h-[30rem] min-w-0 flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm ${timelineMode ? "xl:col-start-3 xl:row-start-1" : ""}`}>
           <div className="border-b border-slate-200 px-4 py-3">
             <p className="text-xs font-medium text-slate-500">Offline Generation</p>
             <h2 className="text-base font-semibold text-slate-950">离线数字人口播</h2>
@@ -1408,7 +1551,15 @@ export function VideoCreationWorkspace({
               <label className="mt-4 block rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4 text-sm text-slate-700">
                 <span className="font-semibold">上传音频</span>
                 <span className="mt-1 block text-xs text-slate-500">支持 wav/mp3/m4a/webm 等 ffmpeg 可解码格式，服务端限制文件大小。</span>
-                <input type="file" accept="audio/*,.webm,.mp3,.wav,.m4a,.aac,.flac,.ogg" className="mt-3 block w-full text-xs" onChange={(event) => setAudioFile(event.currentTarget.files?.[0] ?? null)} />
+                <input type="file" accept="audio/*,.webm,.mp3,.wav,.m4a,.aac,.flac,.ogg" className="mt-3 block w-full text-xs" onChange={(event) => {
+                  const file = event.currentTarget.files?.[0] ?? null;
+                  setAudioFile(file);
+                  if (timelineMode && file) {
+                    const url = URL.createObjectURL(file);
+                    timelineUrls.current.push(url);
+                    setTimelineSources((items) => [...items, { id: crypto.randomUUID(), name: file.name, url, kind: "audio" }]);
+                  }
+                }} />
                 {audioFile ? <span className="mt-2 block text-xs font-medium text-cyan-700">已选择：{audioFile.name}</span> : null}
               </label>
             ) : !isReferenceVideoMode && duoDialogSelected ? (
@@ -1843,7 +1994,11 @@ export function VideoCreationWorkspace({
                     <button type="button" onClick={onGoAssetLibrary} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-cyan-200 hover:text-cyan-700">去资产库查看</button>
                   </div>
                 </div>
-                <video src={buildApiDownloadUrl(result.download_url)} className={`mt-3 mx-auto rounded-lg bg-slate-950 object-contain ${selectedVideoOutputSize.previewClassName}`} controls preload="metadata" />
+                {timelineMode ? (
+                  <p className="mt-3 text-xs text-slate-500">可在中间时间线中选择生成视频，使用统一画布预览。</p>
+                ) : (
+                  <video src={buildApiDownloadUrl(result.download_url)} className={`mt-3 mx-auto rounded-lg bg-slate-950 object-contain ${selectedVideoOutputSize.previewClassName}`} controls preload="metadata" />
+                )}
                 <div className="mt-3 rounded-lg bg-white p-3 text-xs text-slate-600">
                   <p className="font-semibold text-slate-800">{result.title}</p>
                   <p className="mt-1 break-all font-mono text-[11px]">{result.path}</p>
@@ -1853,9 +2008,13 @@ export function VideoCreationWorkspace({
           </div>
         </section>
 
-        <aside className="flex min-h-0 flex-col overflow-y-auto rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+        <aside className={`flex min-h-0 flex-col overflow-y-auto rounded-lg border border-slate-200 bg-white p-4 shadow-sm ${timelineMode ? "xl:col-start-2 xl:row-start-1" : ""}`}>
           <p className="text-xs font-medium text-slate-500">Composition</p>
-          <h2 className="mt-1 text-base font-semibold text-slate-950">构图设置</h2>
+          <h2 className="mt-1 text-base font-semibold text-slate-950">{timelineMode ? "画面与时间线" : "构图设置"}</h2>
+          {timelineMode ? (
+            <VideoTimeline key={selectedAvatar?.id ?? "empty"} avatarId={selectedAvatar?.id ?? ""} sources={result && result.avatar_id === selectedAvatar?.id ? [...timelineSources, { id: result.id, name: result.title, kind: "video", url: buildApiDownloadUrl(result.download_url) }] : timelineSources} backgroundUrl={selectedVideoBackground?.kind === "image" ? sceneBackgroundUrl(selectedVideoBackground) : undefined} previewClassName={selectedVideoOutputSize.previewClassName} backgroundColor={selectedScene?.background_color} avatarLayer={videoAvatarPreviewLayer ?? undefined} compositionControls={compositionControls} outputSizeLabel={`${selectedVideoOutputSize.width}×${selectedVideoOutputSize.height}`} />
+          ) : (
+            <>
           <div className="mt-4 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-950 p-3">
             <div className="mb-2 flex items-center justify-between gap-3">
               <div>
@@ -1903,112 +2062,9 @@ export function VideoCreationWorkspace({
               </div>
             </div>
           </div>
-          <div data-testid="video-creation-composition-controls" className="mt-3 space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
-            <div>
-              <p className="mb-1.5 text-xs font-semibold text-slate-700">输出画幅</p>
-              <div className="grid grid-cols-3 gap-2">
-                {VIDEO_CREATION_OUTPUT_ASPECTS.map((aspect) => {
-                  const option = VIDEO_CREATION_OUTPUT_SIZES[aspect];
-                  const active = aspect === videoOutputAspect;
-                  return (
-                    <button
-                      key={aspect}
-                      type="button"
-                      onClick={() => setVideoOutputAspect(aspect)}
-                      className={`rounded-md border px-2 py-1.5 text-xs font-semibold transition-colors ${
-                        active
-                          ? "border-cyan-500 bg-cyan-50 text-cyan-700"
-                          : "border-slate-200 bg-white text-slate-600 hover:border-cyan-200 hover:text-cyan-700"
-                      }`}
-                    >
-                      {option.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-            <div className="rounded-md border border-slate-200 bg-white px-3 py-2.5">
-              <div className="mb-1.5 flex items-center justify-between gap-2">
-                <p className="text-xs font-semibold text-slate-700">分辨率</p>
-                <p className="text-[11px] font-medium text-slate-500">上限 {resolutionLabel(maxSelectableOutputResolution)}</p>
-              </div>
-              <select
-                value={selectedOutputResolution}
-                onChange={(event) => setVideoOutputResolution(Number(event.target.value))}
-                className="w-full max-w-xs rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium text-slate-700"
-              >
-                {availableOutputResolutionOptions.map((value) => (
-                  <option key={value} value={value}>{outputResolutionOptionLabel(value, maxSelectableOutputResolution)}</option>
-                ))}
-              </select>
-            </div>
-            <label className="block text-xs font-semibold text-slate-700">
-              本次生成背景
-              <select
-                value={videoBackgroundId ?? ""}
-                onChange={(event) => setVideoBackgroundId(event.target.value || null)}
-                disabled={videoCreationState.backgroundDisabled}
-                className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium text-slate-700 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
-              >
-                <option value="">不使用背景</option>
-                {sceneBackgrounds.map((background) => (
-                  <option key={background.id} value={background.id}>{background.name}</option>
-                ))}
-              </select>
-            </label>
-            <label className="block text-xs font-medium text-slate-600">
-              <span className="mb-1 flex items-center justify-between gap-2">
-                <span>水平位置</span>
-                <span className="tabular-nums">{videoAvatarAdjust.x}px</span>
-              </span>
-              <input
-                type="range"
-                min="-800"
-                max="800"
-                step="4"
-                value={videoAvatarAdjust.x}
-                onChange={(event) => setVideoAvatarAdjust((current) => ({ ...current, x: Number(event.target.value) }))}
-                className="w-full accent-cyan-600"
-              />
-            </label>
-            <label className="block text-xs font-medium text-slate-600">
-              <span className="mb-1 flex items-center justify-between gap-2">
-                <span>垂直位置</span>
-                <span className="tabular-nums">{videoAvatarAdjust.y}px</span>
-              </span>
-              <input
-                type="range"
-                min="-600"
-                max="600"
-                step="4"
-                value={videoAvatarAdjust.y}
-                onChange={(event) => setVideoAvatarAdjust((current) => ({ ...current, y: Number(event.target.value) }))}
-                className="w-full accent-cyan-600"
-              />
-            </label>
-            <label className="block text-xs font-medium text-slate-600">
-              <span className="mb-1 flex items-center justify-between gap-2">
-                <span>人物缩放</span>
-                <span className="tabular-nums">{videoAvatarDisplayScale.toFixed(2)}x</span>
-              </span>
-              <input
-                type="range"
-                min="0.2"
-                max="3"
-                step="0.02"
-                value={videoAvatarAdjust.scale}
-                onChange={(event) => setVideoAvatarAdjust((current) => ({ ...current, scale: Number(event.target.value) }))}
-                className="w-full accent-cyan-600"
-              />
-            </label>
-            <button
-              type="button"
-              onClick={() => setVideoAvatarAdjust({ x: 0, y: 0, scale: 1 })}
-              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-cyan-200 hover:text-cyan-700"
-            >
-              重置本次生成构图
-            </button>
-          </div>
+              {compositionControls}
+            </>
+          )}
         </aside>
       </div>
 

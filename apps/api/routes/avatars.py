@@ -1246,6 +1246,52 @@ async def get_preview_video(avatar_id: str, request: Request) -> FileResponse:
     return FileResponse(path, media_type=_video_media_type(path))
 
 
+def _action_video_paths(avatar_dir: Path) -> list[Path]:
+    """Discover videos confined to this avatar's action directories."""
+    root = avatar_dir.resolve()
+    paths: set[Path] = set()
+    preview = _avatar_preview_video_path(root)
+    if preview:
+        paths.add(preview)
+    for folder in ("actions", "motions", "videos", "source"):
+        directory = root / folder
+        if not directory.is_dir():
+            continue
+        for candidate in directory.rglob("*"):
+            resolved = candidate.resolve()
+            if resolved.is_relative_to(root) and resolved.is_file() and resolved.suffix.lower() in {".mp4", ".webm", ".mov", ".avi"}:
+                paths.add(resolved)
+    return sorted(paths)
+
+
+def _action_avatar_dir(avatar_id: str, request: Request) -> Path:
+    root = _avatars_root(request)
+    path = (root / avatar_id).resolve()
+    if not path.is_relative_to(root) or not path.is_dir():
+        raise HTTPException(status_code=404, detail="avatar not found")
+    return path
+
+
+@router.get("/{avatar_id}/actions")
+async def list_avatar_actions(avatar_id: str, request: Request) -> dict[str, Any]:
+    from urllib.parse import quote
+    root = _action_avatar_dir(avatar_id, request)
+    return {"items": [
+        {"id": path.relative_to(root).as_posix(), "name": path.stem, "kind": "video",
+         "url": f"/avatars/{quote(avatar_id, safe='')}/actions/media/{quote(path.relative_to(root).as_posix(), safe='/')}"}
+        for path in _action_video_paths(root)
+    ]}
+
+
+@router.get("/{avatar_id}/actions/media/{asset_path:path}")
+async def get_avatar_action(avatar_id: str, asset_path: str, request: Request) -> FileResponse:
+    root = _action_avatar_dir(avatar_id, request)
+    path = (root / asset_path).resolve()
+    if path not in _action_video_paths(root):
+        raise HTTPException(status_code=404, detail="action video not found")
+    return FileResponse(path, media_type=_video_media_type(path))
+
+
 @router.post("/{avatar_id}/prewarm")
 async def prewarm_avatar(avatar_id: str, request: Request) -> dict[str, Any]:
     try:

@@ -28,7 +28,7 @@ const DOT_LABELS: Record<ConnectionStatus, string> = {
 };
 
 export type FlashtalkRecordPhase = "idle" | "recording" | "stopped";
-export type StudioWorkflow = "realtime" | "videoCreation" | "videoClone" | "assetLibrary" | "streaming" | "runtimeConfig";
+export type StudioWorkflow = "realtime" | "videoCreation" | "videoTimeline" | "videoClone" | "assetLibrary" | "streaming" | "runtimeConfig";
 export type ConversationViewMode = "studio" | "immersive";
 
 interface TopBarProps {
@@ -109,6 +109,7 @@ export function TopBar({
         {[
           ["realtime", "实时对话"],
           ["videoCreation", "视频创作"],
+          ["videoTimeline", "时间线制作"],
           ["videoClone", "视频克隆"],
           ["assetLibrary", "资产库"],
           ["streaming", "流媒体"],

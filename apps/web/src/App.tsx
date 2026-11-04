@@ -2975,9 +2975,11 @@ export default function App() {
             onSceneCompositionsChange={handleSceneCompositionsChange}
           />
         </div>
-      ) : workflow === "videoCreation" ? (
+      ) : (workflow === "videoCreation" || workflow === "videoTimeline") ? (
         <div className="flex min-h-0 lg:h-[calc(100vh-3.5rem)]">
           <VideoCreationWorkspace
+            key={workflow}
+            timelineMode={workflow === "videoTimeline"}
             avatars={avatars}
             avatarId={avatarId}
             sceneBackgrounds={sceneBackgrounds}

@@ -137,3 +137,8 @@ from the specification rather than this documentation.
 | `apps/api/routes/events.py` | `/sessions/{id}/events` (SSE) |
 | `apps/api/schemas/session.py` | Request and response models for sessions. |
 | `apps/api/schemas/avatar.py` | `AvatarSummary` response model. |
+
+## Avatar action videos
+
+- `GET /avatars/{avatar_id}/actions`: returns `{ "items": [{ "id": "actions/wave.mp4", "name": "wave", "kind": "video", "url": "/avatars/presenter/actions/media/actions/wave.mp4" }] }`. Videos are discovered inside the selected avatar's `actions`, `motions`, `videos`, and `source` directories, plus its preview video.
+- `GET /avatars/{avatar_id}/actions/media/{asset_path}`: serves a discovered action video using its media type. Missing avatars and paths outside the discovered library return HTTP 404.
