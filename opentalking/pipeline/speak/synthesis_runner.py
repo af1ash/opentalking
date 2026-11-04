@@ -2126,42 +2126,11 @@ class FlashTalkRunner:
         async with self._speak_lock:
             if self._closed:
                 return
+            # 等待动态idle结束
             await self._await_dynamic_idle_prepare_done()
             self._interrupt.clear()
-            self._speaking = True
-            if self.webrtc:
-                # Stop idle loop first, then drain queues atomically.
-                self._speech_media_active = True
-                self.webrtc.draining = True
-                self.webrtc.clear_media_queues()
-                self.webrtc.reset_clocks()
-                self.webrtc.draining = False
-                self._media_clock_started = False
-                self._av_ts_ms = 0.0
-                self._speech_media_active = False  # consumer will re-set after prebuffer
 
-            await set_session_state(self.redis, self.session_id, "speaking")
-            await publish_event(
-                self.redis, self.session_id,
-                "speech.started",
-                {
-                    "session_id": self.session_id,
-                    "text": text,
-                    **({"utterance_id": str(getattr(self, "_active_command_id"))}
-                       if getattr(self, "_active_command_id", None) else {}),
-                },
-            )
-            self._speech_started = True
-
-            memory_prompt = await self._memory.retrieve_prompt(text) if self._memory else ""
-            llm_user_text = (
-                f"{memory_prompt}\n\nCurrent user message:\n{text}"
-                if memory_prompt
-                else text
-            )
-            self.conversation.add_user(text)
-            agent_context = await self._build_agent_context(text)
-
+            # speak 内部变量，参数初始化
             full_response = ""
             spoken_prefix = ""
             chunk_samples = self.flashtalk.audio_chunk_samples  # 17920
@@ -2198,6 +2167,16 @@ class FlashTalkRunner:
             # 供 _queue_av_chunk 记录首帧进 WebRTC 队列的墙钟（相对本轮 speak 起点）
             self._speak_t0_wall = t_speak_wall0
             self._speak_milestones = timing
+
+            # 输入文本连接记忆库
+            memory_prompt = await self._memory.retrieve_prompt(text) if self._memory else ""
+            llm_user_text = (
+                f"{memory_prompt}\n\nCurrent user message:\n{text}"
+                if memory_prompt
+                else text
+            )
+            self.conversation.add_user(text)
+            agent_context = await self._build_agent_context(text)
 
             async def _producer():
                 """LLM → sentence split → TTS → fixed-size audio chunks into queue.
@@ -2679,6 +2658,36 @@ class FlashTalkRunner:
                 timing["flashtalk_chunks"] = float(flashtalk_chunks)
                 timing["consumer_wall_ms"] = (time.perf_counter() - t_consumer0) * 1000.0
                 log.info("Consumer done")
+
+            # 开始speaking 
+            self._speaking = True
+
+            if self.webrtc:
+                # Stop idle loop first, then drain queues atomically.
+                self._speech_media_active = True
+                self.webrtc.draining = True
+                self.webrtc.clear_media_queues()
+                self.webrtc.reset_clocks()
+                self.webrtc.draining = False
+                self._media_clock_started = False
+                self._av_ts_ms = 0.0
+                self._speech_media_active = False  # consumer will re-set after prebuffer
+            log.info(
+                f"Speak: session={self.session_id}, {self._speaking=},{self._speech_media_active=} to stop idle",
+            )
+
+            await set_session_state(self.redis, self.session_id, "speaking")
+            await publish_event(
+                self.redis, self.session_id,
+                "speech.started",
+                {
+                    "session_id": self.session_id,
+                    "text": text,
+                    **({"utterance_id": str(getattr(self, "_active_command_id"))}
+                       if getattr(self, "_active_command_id", None) else {}),
+                },
+            )
+            self._speech_started = True
 
             try:
                 # Run producer and consumer concurrently
