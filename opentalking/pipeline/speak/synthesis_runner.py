@@ -1282,6 +1282,15 @@ class FlashTalkRunner:
             return
         if self.webrtc and self.webrtc.draining:   # block idle injection during queue drain
             return
+        if self.webrtc and not program:
+            # Generation can finish seconds before the speech tail is sent.
+            # Leave that tail intact instead of filling its queue with idle
+            # frames (which can eventually evict pending speech frames).
+            for track in (self.webrtc.video, self.webrtc.audio):
+                if not track._queue.empty():
+                    return
+            if getattr(self.webrtc.audio, "_buffer", np.empty(0)).size:
+                return
         from opentalking.core.types.frames import VideoFrameData
         idle_frame: np.ndarray | None = None
         if False and self.model_type == "feathertalk":
@@ -1314,9 +1323,10 @@ class FlashTalkRunner:
             data=idle_frame,
             width=idle_frame.shape[1],
             height=idle_frame.shape[0],
-            timestamp_ms=0.0,
+            timestamp_ms=max(0.0, self._av_ts_ms + _env_float("AV_OFFSET_MS", 0.0)),
         )
         await self._video_put_safe(frame)
+        self._av_ts_ms += 1000.0 / max(1.0, float(self.flashtalk.fps or 25))
         if program:
             ticks = max(
                 1,
@@ -1876,9 +1886,10 @@ class FlashTalkRunner:
             data=idle_frame,
             width=idle_frame.shape[1],
             height=idle_frame.shape[0],
-            timestamp_ms=0.0,
+            timestamp_ms=max(0.0, self._av_ts_ms + _env_float("AV_OFFSET_MS", 0.0)),
         )
         await self._video_put_safe(frame)
+        self._av_ts_ms += 1000.0 / max(1.0, float(self.flashtalk.fps or 25))
         log.info("Initial WebRTC video frame queued: session=%s", self.session_id)
 
     async def _queue_fasterliveportrait_rest_frame(self) -> None:

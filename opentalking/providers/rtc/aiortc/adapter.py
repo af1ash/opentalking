@@ -205,7 +205,8 @@ class _BufferedNumpyVideoTrack(MediaStreamTrack):
         self._timeline_start: float | None = None
         self._timeline_base_ms: float | None = None
         self._prev_source_ts_ms: float | None = None
-        self._next_pts_ms = 0
+        self._next_pts_ms = 0.0
+        self._last_pts_ms = 0.0
         self._shared_clock = shared_clock
         self._debug_frames = os.environ.get("OPENTALKING_RTC_DEBUG_FRAMES", "").strip().lower() in {"1", "true", "yes", "on"}
         self._debug_recv_count = 0
@@ -228,6 +229,17 @@ class _BufferedNumpyVideoTrack(MediaStreamTrack):
             raise asyncio.CancelledError
 
         frame_ts_ms = max(0.0, float(item.timestamp_ms))
+        frame_interval_ms = 1000.0 / max(1.0, self._fps)
+        if self._prev_source_ts_ms is None:
+            pts_ms = self._next_pts_ms
+        else:
+            delta_ms = frame_ts_ms - self._prev_source_ts_ms
+            if delta_ms <= 0:
+                # Idle/legacy sources can repeat or restart their local clock.
+                # Normalize them before BOTH pacing and assigning output PTS.
+                delta_ms = frame_interval_ms
+            pts_ms = self._last_pts_ms + delta_ms
+
         if self._timeline_start is None or self._timeline_base_ms is None:
             shared_start = self._shared_clock.start_time if self._shared_clock is not None else None
             if shared_start is None:
@@ -235,18 +247,15 @@ class _BufferedNumpyVideoTrack(MediaStreamTrack):
                 if self._shared_clock is not None:
                     self._shared_clock.start_time = shared_start
             self._timeline_start = shared_start
-            self._timeline_base_ms = frame_ts_ms
+            self._timeline_base_ms = pts_ms
 
-        target = self._timeline_start + max(
-            0.0,
-            (frame_ts_ms - self._timeline_base_ms) / 1000.0,
-        )
+        target = self._timeline_start + (pts_ms - self._timeline_base_ms) / 1000.0
         now = time.monotonic()
         if now < target:
             await asyncio.sleep(target - now)
 
         vf = VideoFrame.from_ndarray(item.data, format="bgr24")
-        vf.pts = self._next_pts_ms
+        vf.pts = round(pts_ms)
         vf.time_base = fractions.Fraction(1, 1000)
         if self._debug_frames:
             arr = np.asarray(item.data)
@@ -259,21 +268,18 @@ class _BufferedNumpyVideoTrack(MediaStreamTrack):
                     "RTC video recv: n=%d ts=%.1f pts=%d q=%d shape=%s mean=%.2f dmean=%.2f",
                     self._debug_recv_count,
                     frame_ts_ms,
-                    self._next_pts_ms,
+                    vf.pts,
                     self._queue.qsize(),
                     tuple(arr.shape),
                     mean,
                     delta,
                 )
 
-        if self._prev_source_ts_ms is None:
-            delta_ms = int(round(1000.0 / max(1.0, self._fps)))
-        else:
-            delta_ms = int(round(frame_ts_ms - self._prev_source_ts_ms))
-            if delta_ms <= 0:
-                delta_ms = int(round(1000.0 / max(1.0, self._fps)))
         self._prev_source_ts_ms = frame_ts_ms
-        self._next_pts_ms += max(1, delta_ms)
+        self._last_pts_ms = pts_ms
+        # Keep fractional milliseconds until serialization. Rounding each frame
+        # loses ~40ms per 4s chunk when a model returns 99 frames instead of 100.
+        self._next_pts_ms = pts_ms + frame_interval_ms
         return vf
 
 
