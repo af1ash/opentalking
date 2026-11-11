@@ -16,7 +16,6 @@ import { StreamingWorkspace } from "./components/StreamingWorkspace";
 import { TopBar, type ConversationViewMode, type StudioWorkflow } from "./components/TopBar";
 import { ToastStack, type ToastMessage, type ToastTone } from "./components/ToastStack";
 import { AssetLibraryWorkspace, type AssetLibraryTab } from "./components/AssetLibraryWorkspace";
-import { OmniclipWorkspace } from "./components/OmniclipWorkspace";
 import { VideoCloneWorkspace } from "./components/VideoCloneWorkspace";
 import { playWithMutedFallback } from "./components/VideoBackground";
 // import { VideoFpsOverlay } from "./components/VideoFpsOverlay";
@@ -2951,9 +2950,7 @@ export default function App() {
         </div>
       )}
 
-      {workflow === "omniclip" ? (
-        <OmniclipWorkspace />
-      ) : workflow === "assetLibrary" ? (
+      {workflow === "assetLibrary" ? (
         <div className="flex min-h-0 lg:h-[calc(100vh-3.5rem)]">
           <AssetLibraryWorkspace
             refreshToken={assetLibraryRefreshKey}

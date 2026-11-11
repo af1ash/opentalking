@@ -1,6 +1,5 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-import { omniclipComponent } from "./integrations/omniclip";
 import { fileURLToPath, URL } from "node:url";
 
 const backendPort = process.env.VITE_BACKEND_PORT ?? "8000";
@@ -30,11 +29,7 @@ const streamingProxy = {
 
 export default defineConfig({
   base: "./",
-  resolve: { alias: { "@ffmpeg/ffmpeg/dist/esm/index.js": "@ffmpeg/ffmpeg", "@ffmpeg/util/dist/esm/index.js": "@ffmpeg/util", "web-demuxer/dist/web-demuxer.js": "web-demuxer", "ffprobe-wasm/browser.mjs": "ffprobe-wasm", "@zip.js/zip.js/index.js": "@zip.js/zip.js", "@floating-ui/dom/dist/floating-ui.dom.browser.mjs": "@floating-ui/dom" } },
-  worker: { format: "es" },
-  build: { target: "esnext" },
-  plugins: [omniclipComponent(), react()],
-  optimizeDeps: { exclude: ["@omnimedia/omniclip", "@benev/construct"] },
+  plugins: [react()],
   server: {
     port: 5173,
     allowedHosts,
