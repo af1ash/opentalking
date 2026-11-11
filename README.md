@@ -383,3 +383,14 @@ If OpenTalking has been useful to you, please consider supporting the project. Y
   </tr>
 </table>
 -->
+
+### Omniclip 视频制作页面
+
+顶部「Omniclip 制作」与「视频创作」同级，直接挂载 npm 包
+`@omnimedia/omniclip` 的编辑器组件，不需要启动 Omniclip 服务。
+在 `apps/web` 执行 `npm install`，随后按原方式启动或构建前端即可。
+
+适配层位于 `apps/web/integrations/omniclip.ts`，去除了上游入口自动创建的页面路由与遥测初始化。
+React 页面使用 Shadow DOM 隔离编辑器样式，项目以 `opentalking-omniclip` 保存于浏览器。
+上游依赖的 PIXI 扩展、Shoelace 仍从 CDN 加载，因此首次使用需要网络。
+当前未自动传递数字人生成的视频，可在编辑器中导入文件。
