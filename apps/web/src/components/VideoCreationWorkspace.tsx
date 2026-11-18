@@ -109,7 +109,7 @@ const REFERENCE_DURATION_OPTIONS = [
   { value: 60, label: "1min" },
 ] as const;
 
-const VIDEO_CREATION_MODELS = ["flashtalk", "flashhead", "fasterliveportrait", "musetalk", "quicktalk", "wav2lip", "feathertalk"];
+const VIDEO_CREATION_MODELS = ["flashtalk", "flashhead", "fasterliveportrait", "musetalk", "quicktalk", "wav2lip", "feathertalk", "latentsync"];
 const VIDEO_CREATION_OUTPUT_SIZES = {
   "16:9": { label: "16:9", previewClassName: "aspect-video w-full" },
   "9:16": { label: "9:16", previewClassName: "aspect-[9/16] w-[min(100%,22rem)]" },
@@ -542,7 +542,7 @@ export function VideoCreationWorkspace({
 
   const hlsStreamEnded = shouldEndHlsPreview(videoJobStatus?.status, rtmpsJobStatus?.status);
 
-  const availableVideoModels = useMemo(() => VIDEO_CREATION_MODELS.filter((item) => models.includes(item)), [models]);
+  const availableVideoModels = useMemo(() => VIDEO_CREATION_MODELS.filter((item) => item === "latentsync" || models.includes(item)), [models]);
   const regularEffectiveModel = availableVideoModels.includes(model)
     ? model
     : availableVideoModels[0] ?? model;
@@ -967,6 +967,18 @@ export function VideoCreationWorkspace({
   }, [hlsEndpoint, hlsPreviewActive, hlsToken, onNotify]);
 
   const createAndMaybePublish = useCallback(async (input: Parameters<typeof createVideoCreationJob>[0]): Promise<VideoCreationJobResponse> => {
+    if (input.model === "latentsync") {
+      if (publishRtmps) throw new Error("LatentSync 仅支持离线视频，请关闭 RTMPS 发布。");
+      let job = await createVideoCreationJob({ ...input, executionMode: "async", waitForRTMPS: false });
+      setVideoJobStatus(job);
+      while (!["completed", "failed", "stopped"].includes(job.status)) {
+        await new Promise<void>(resolve => window.setTimeout(resolve, 1000));
+        job = await getVideoCreationJob(job.job_id);
+        setVideoJobStatus(job);
+      }
+      if (job.status !== "completed" || !job.export_video) throw new Error(`LatentSync 任务未完成：${job.error_code ?? job.status}`);
+      return job;
+    }
     if (!publishRtmps) {
       return createVideoCreationJob(input);
     }
@@ -1367,7 +1379,7 @@ export function VideoCreationWorkspace({
                 生成模型
                 <select value={isReferenceVideoMode ? "flashtalk" : effectiveModel} onChange={(event) => setModel(event.target.value)} disabled={isReferenceVideoMode || videoCreationState.modelLocked} className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm disabled:bg-slate-100">
                   {videoCreationModelOptions.map((item) => (
-                    <option key={item} value={item} disabled={!videoCreationState.modelLocked && !models.includes(item)}>{modelLabel(item)}{videoCreationState.modelLocked || models.includes(item) ? "" : "（不可用）"}</option>
+                    <option key={item} value={item} disabled={!videoCreationState.modelLocked && item !== "latentsync" && !models.includes(item)}>{modelLabel(item)}{videoCreationState.modelLocked || item === "latentsync" || models.includes(item) ? "" : "（不可用）"}</option>
                   ))}
                 </select>
               </label>
@@ -1500,6 +1512,7 @@ export function VideoCreationWorkspace({
               </div>
             ) : null}
 
+            {effectiveModel === "latentsync" && <p className="mt-3 rounded-lg border border-cyan-200 bg-cyan-50 p-3 text-xs text-cyan-800">LatentSync 使用服务端独立 Python 环境执行离线口型同步，需要形象包含参考视频。首次使用请配置 LATENTSYNC 路径；不支持实时推流。</p>}
             {!isReferenceVideoMode ? (
               <div className="mt-5">
                 <p className="text-sm font-semibold text-slate-800">音频来源</p>
@@ -1916,6 +1929,7 @@ export function VideoCreationWorkspace({
               </button>
               {result ? <span className="text-sm font-medium text-emerald-700">已保存到资产库</span> : null}
             </div>
+            {effectiveModel === "latentsync" && videoJobStatus && <div role="status" className="mt-4 flex items-center justify-between rounded-lg border border-cyan-200 bg-cyan-50 p-3 text-sm text-cyan-800"><span>LatentSync：{videoJobStatus.status === "generating" ? "推理中（包含排队等待）" : videoJobStatus.status}</span>{generating && <button type="button" onClick={() => void stopActiveVideoJobs()} className="rounded-md border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700">停止生成</button>}</div>}
             {publishRtmps && (videoJobStatus || rtmpsJobStatus) ? (
               <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
                 {generating ? (

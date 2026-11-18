@@ -49,6 +49,7 @@ SUPPORTED_VIDEO_CREATION_MODELS = {
     "musetalk",
     "quicktalk",
     "wav2lip",
+    "latentsync",
     LIGHT2D_MODEL_TYPE,
 }
 
@@ -675,7 +676,7 @@ def _normalize_model(model: str) -> str:
     value = (model or "").strip().lower()
     if value not in SUPPORTED_VIDEO_CREATION_MODELS:
         raise ValueError(
-            "video creation only supports flashtalk, flashhead, fasterliveportrait, musetalk, quicktalk, and wav2lip"
+            "video creation only supports flashtalk, flashhead, fasterliveportrait, musetalk, quicktalk, wav2lip, and latentsync"
         )
     return value
 
@@ -1234,10 +1235,16 @@ async def _ffmpeg_mux(ffmpeg_bin: str, video_in: Path, audio_in: Path, out_mp4: 
         "aac",
         "-shortest",
         str(out_mp4),
+        start_new_session=os.name == "posix",
         stdout=asyncio.subprocess.DEVNULL,
         stderr=asyncio.subprocess.PIPE,
     )
-    _, stderr = await proc.communicate()
+    try:
+        _, stderr = await proc.communicate()
+    except asyncio.CancelledError:
+        from opentalking.latentsync_runner import terminate_process
+        await terminate_process(proc)
+        raise
     if proc.returncode != 0:
         detail = (stderr or b"").decode("utf-8", errors="replace")[:1200]
         raise RuntimeError(f"ffmpeg mux failed ({proc.returncode}): {detail}")
@@ -1783,6 +1790,74 @@ class VideoCreationService:
                 raw = wf.readframes(wf.getnframes())
             return np.frombuffer(raw, dtype="<i2").copy()
 
+    async def _create_latentsync(
+        self, *, avatar_path: Path, avatar_id: str, pcm: np.ndarray,
+        title: str, source: str, composition: Mapping[str, object] | None,
+        chunk_sink: VideoCreationChunkSink | None,
+    ) -> dict[str, Any]:
+        from opentalking.latentsync_runner import run_latentsync
+
+        metadata = _avatar_manifest_metadata(avatar_path)
+        video = None
+        for raw in (metadata.get("video_path"), metadata.get("source_video"),
+                    "source.mp4", "reference.mp4", "idle.mp4", "idle.mov", "idle.webm"):
+            candidate = _resolve_avatar_relative_path(avatar_path, raw)
+            if candidate is not None and candidate.is_file():
+                video = candidate
+                break
+        if video is None:
+            raise ValueError("LatentSync requires an avatar reference video (source.mp4 or idle.mp4)")
+        job_id = uuid.uuid4().hex
+        root = _settings_path(self.settings, "exports_dir", "./data/exports")
+        work_dir = (root / "video_creation_jobs" / job_id).resolve()
+        work_dir.mkdir(parents=True)
+        try:
+            audio = work_dir / "audio.wav"
+            output = work_dir / "result.mp4"
+            _write_wav(audio, pcm, 16000)
+            await run_latentsync(self.settings, video=video, audio=audio, output=output, work_dir=work_dir)
+            capture = cv2.VideoCapture(str(output))
+            writer = None
+            try:
+                ok, frame = capture.read()
+                if not ok:
+                    raise RuntimeError("LatentSync output video cannot be decoded")
+                if composition:
+                    fps = capture.get(cv2.CAP_PROP_FPS)
+                    if not 0 < fps < 1000:
+                        raise RuntimeError("LatentSync output has invalid FPS")
+                    composed = work_dir / "composed.mp4"
+                    writer = _IncrementalVideoWriter(composed, fps=fps)
+                    composer = _VideoFrameComposer(frame, composition)
+                    while ok:
+                        writer.write(composer.apply(frame))
+                        await asyncio.sleep(0)
+                        ok, frame = capture.read()
+                    writer.close()
+            finally:
+                capture.release()
+                if writer is not None:
+                    writer.close()
+            if composition:
+                output = work_dir / "final.mp4"
+                await _ffmpeg_mux(str(getattr(self.settings, "ffmpeg_bin", "ffmpeg")), composed, audio, output)
+            item = create_video_export_from_file(
+                root, source=output, mime_type="video/mp4", kind="video_creation",
+                title=_safe_title(title, model="latentsync", avatar_id=avatar_id),
+                duration_sec=float(pcm.size) / 16000, session_id=None,
+                avatar_id=avatar_id, model="latentsync",
+                max_bytes=_settings_int(self.settings, "export_max_bytes", 1024 * 1024 * 1024),
+            )
+            await _finish_video_chunks(chunk_sink)
+            return {"job_id": job_id, "status": "done", "source": source,
+                    "export_video": _export_with_download_url(item)}
+        except BaseException:
+            if chunk_sink is not None:
+                await _fail_video_chunks(chunk_sink, "latentsync_failed")
+            raise
+        finally:
+            shutil.rmtree(work_dir, ignore_errors=True)
+
     async def _create_from_pcm(
         self,
         *,
@@ -1808,6 +1883,11 @@ class VideoCreationService:
         avatar_path = _avatar_dir(self.settings, avatar_id)
         normalized_composition_config = _normalize_video_composition_config(self.settings, avatar_path, composition_config)
         pcm = np.asarray(pcm, dtype=np.int16).reshape(-1)
+        if model_value == "latentsync":
+            return await self._create_latentsync(
+                avatar_path=avatar_path, avatar_id=avatar_id, pcm=pcm, title=title,
+                source=source, composition=normalized_composition_config, chunk_sink=chunk_sink,
+            )
         sample_rate = 16000
         if light2d_renderer is not None:
             max_samples = sample_rate * max(

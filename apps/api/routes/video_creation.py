@@ -142,6 +142,16 @@ async def create_video_creation_job(
     if source not in _AUDIO_SOURCES:
         raise HTTPException(status_code=400, detail="audio_source must be upload, tts_text, voice_clone, duo_dialog, or reference_video")
     settings = request.app.state.settings
+    if model.strip().lower() == "latentsync":
+        if source not in {"upload", "tts_text", "voice_clone"}:
+            raise HTTPException(status_code=400, detail="LatentSync only supports offline audio/TTS lip sync")
+        if wait_for_rtmps:
+            raise HTTPException(status_code=400, detail="LatentSync does not support live RTMPS chunks")
+        from opentalking.latentsync_runner import configuration
+        try:
+            configuration(settings)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
     flp_config = _parse_fasterliveportrait_config(model, fasterliveportrait_config)
     video_composition_config = _parse_video_composition_config(composition_config)
     try:

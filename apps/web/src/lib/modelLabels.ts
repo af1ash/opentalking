@@ -6,6 +6,7 @@ const MODEL_LABELS: Record<string, string> = {
   feathertalk: "FeatherTalk",
   musetalk: "MuseTalk",
   quicktalk: "QuickTalk",
+  latentsync: "LatentSync（离线）",
   wav2lip: "Wav2Lip",
 };
 

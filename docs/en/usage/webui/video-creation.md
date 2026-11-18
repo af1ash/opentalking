@@ -113,3 +113,5 @@ Undo/redo records each drag as one edit. Arrow keys move the selected clip by on
 `GET /avatars/{avatar_id}/actions` returns `{items: [{id, name, kind: "video", url}]}`. Each URL addresses `GET /avatars/{avatar_id}/actions/media/{asset_path}`, restricted to discovered videos belonging to the selected avatar.
 
 Timeline interactions adapt omniclip’s drag, source-trim, and split model to React. The upstream MIT license is retained at `apps/web/third_party/omniclip.LICENSE`.
+
+Offline speech video also supports [LatentSync](../../model-support/models/latentsync.md) through a separate CLI process. Configure its Python environment and an avatar reference video first.

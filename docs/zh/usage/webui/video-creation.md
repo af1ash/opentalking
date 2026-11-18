@@ -119,3 +119,5 @@
 动作素材接口：`GET /avatars/{avatar_id}/actions` 返回 `{items: [{id, name, kind: "video", url}]}`；返回的 `url` 指向 `GET /avatars/{avatar_id}/actions/media/{asset_path}`，仅允许访问当前形象已发现的视频素材。
 
 时间线交互参考本地 omniclip 的片段拖动、源素材裁剪与切割模型，适配为 React 组件；上游 MIT 许可保存在 `apps/web/third_party/omniclip.LICENSE`。
+
+离线口播支持通过独立子进程运行 [LatentSync](../../model-support/models/latentsync.md)，需配置其 Python 环境和参考视频。

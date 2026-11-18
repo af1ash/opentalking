@@ -2906,3 +2906,37 @@ async def test_light2d_tts_rejects_mixed_chunk_sample_rates(
             tts_model=None,
             max_samples=16000,
         )
+
+
+def test_latentsync_requires_configuration(tmp_path: Path, monkeypatch) -> None:
+    client, creators = _client(tmp_path, monkeypatch)
+    with client:
+        response = client.post('/video-creation/jobs', data={
+            'model': 'latentsync', 'avatar_id': 'anchor', 'audio_source': 'tts_text', 'text': 'hello',
+        })
+    assert response.status_code == 400
+    assert 'LATENTSYNC_PROJECT_DIR' in response.json()['detail']
+    assert not creators
+
+
+@pytest.mark.parametrize('source, wait', [('reference_video', False), ('duo_dialog', False), ('upload', True)])
+def test_latentsync_rejects_streaming_and_unsupported_sources(tmp_path: Path, monkeypatch, source, wait) -> None:
+    client, creators = _client(tmp_path, monkeypatch)
+    with client:
+        response = client.post('/video-creation/jobs', data={
+            'model': 'latentsync', 'avatar_id': 'anchor', 'audio_source': source, 'wait_for_rtmps': str(wait).lower(),
+        })
+    assert response.status_code == 400
+    assert not creators
+
+
+def test_latentsync_route_returns_export(tmp_path: Path, monkeypatch) -> None:
+    client, creators = _client(tmp_path, monkeypatch)
+    monkeypatch.setattr('opentalking.latentsync_runner.configuration', lambda _: None)
+    with client:
+        response = client.post('/video-creation/jobs', data={
+            'model': 'latentsync', 'avatar_id': 'anchor', 'audio_source': 'tts_text', 'text': 'hello',
+        })
+    assert response.status_code == 200
+    assert response.json()['export_video']['model'] == 'latentsync'
+    assert creators

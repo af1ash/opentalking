@@ -421,6 +421,16 @@ class Settings(BaseSettings):
     scene_assets_dir: str = "./data/scene-assets"
     scene_asset_max_bytes: int = 200 * 1024 * 1024
     export_max_bytes: int = 1024 * 1024 * 1024
+    # Offline CLI only; uses a separate Python environment, never a realtime backend.
+    latentsync_project_dir: str = ""
+    latentsync_python: str = ""
+    latentsync_unet_config_path: str = "configs/unet.yaml"
+    latentsync_checkpoint_path: str = "checkpoints/latentsync_unet.pt"
+    latentsync_model_dir: str = "checkpoints"
+    latentsync_timeout_sec: float = Field(default=1800, gt=0)
+    latentsync_inference_steps: int = Field(default=20, ge=1, le=1000)
+    latentsync_guidance_scale: float = 1.0
+    latentsync_seed: int = 1247
     video_creation_audio_max_bytes: int = 50 * 1024 * 1024
     video_creation_fasterliveportrait_preroll_ms: int = 400
     video_creation_light2d_max_duration_sec: int = 300
