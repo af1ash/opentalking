@@ -3,7 +3,7 @@ import "@xzdarcy/react-timeline-editor/dist/react-timeline-editor.css";
 import "./TimelineTracks.css";
 import { useEffect, useRef, useState, type KeyboardEvent, type ComponentProps } from "react";
 import {
-  FRAME, clipEnd, frameTime, moveClip, splitClip, stretchClip, trimClip,
+  FRAME, clipEnd, frameTime, newClipId, moveClip, splitClip, stretchClip, trimClip,
   type TimelineAction, type TimelineClip,
 } from "../lib/timelineEditing";
 
@@ -38,7 +38,7 @@ export function TimelineTracks({ clips, time, onSeek, onEditStart, dispatch, can
   }
   function split() {
     if (!splitTarget) return;
-    const parts = splitClip(splitTarget, time, crypto.randomUUID());
+    const parts = splitClip(splitTarget, time, newClipId());
     if (!parts) return;
     edit((current) => current.flatMap((clip) => clip.id === splitTarget.id ? parts : [clip]));
     setSelectedId(parts[1].id);

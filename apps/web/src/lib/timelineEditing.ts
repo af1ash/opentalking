@@ -14,6 +14,11 @@ export type TimelineClip = TimelineSource & {
   sourceDuration: number;
   playbackRate: number;
 };
+let clipSerial = 0;
+export function newClipId(): string {
+  return `timeline-${++clipSerial}`;
+}
+
 export const TIMELINE_FPS = 30;
 export const FRAME = 1 / TIMELINE_FPS;
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));

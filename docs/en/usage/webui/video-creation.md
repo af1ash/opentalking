@@ -2,6 +2,14 @@
 
 Video Creation generates a downloadable narrated digital-human video. It differs from Realtime Conversation: you choose the avatar, audio source, and generation model first, then the backend generates the video offline and stores the result in the exported video asset library.
 
+## Timeline editing
+
+Open the timeline workspace (“时间线制作”) and select an avatar. Click action names in the avatar’s library to append them to the selected video track in sequence. You can also import a local action video.
+
+Enter narration, select a voice, and click “生成口播并加入音轨” to append the generated speech to the audio track. Click “播放时间线” to preview the actions and narration together. Drag the playhead to seek or move clips to align an action with a spoken phrase. Action videos play muted.
+
+The arrangement lasts for the current editing session. Switching avatars or leaving the timeline workspace clears the tracks.
+
 ## When to Use It
 
 Use Video Creation for:

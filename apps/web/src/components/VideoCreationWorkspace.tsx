@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
-import { VideoTimeline, type TimelineSource } from "./VideoTimeline";
+import { AvatarActionLibrary } from "./AvatarActionLibrary";
+import { VideoTimeline, type TimelineEditor } from "./VideoTimeline";
 import { BailianVoiceClone } from "./BailianVoiceClone";
 import type { FasterLivePortraitConfig } from "./SettingsPanel";
 import {
@@ -483,15 +484,9 @@ export function VideoCreationWorkspace({
   onFasterLivePortraitConfigChange,
 }: VideoCreationWorkspaceProps) {
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
-  const [timelineSources, setTimelineSources] = useState<TimelineSource[]>([]);
-  const timelineUrls = useRef<string[]>([]);
-  useEffect(() => {
-    setTimelineSources([]);
-    return () => {
-      timelineUrls.current.forEach((url) => URL.revokeObjectURL(url));
-      timelineUrls.current = [];
-    };
-  }, [avatarId]);
+  const timeline = useRef<TimelineEditor>(null);
+  const [videoSettingsOpen, setVideoSettingsOpen] = useState(false);
+  const audioPanel = timelineMode && !videoSettingsOpen;
   useEffect(() => {
     if (!avatarPickerOpen) return;
     const close = (event: KeyboardEvent) => { if (event.key === "Escape") setAvatarPickerOpen(false); };
@@ -502,7 +497,7 @@ export function VideoCreationWorkspace({
   const [creationMode, setCreationMode] = useState<VideoCreationMode>("spoken_video");
   const [referenceDurationSec, setReferenceDurationSec] = useState<(typeof REFERENCE_DURATION_OPTIONS)[number]["value"]>(10);
   const [model, setModel] = useState(() => VIDEO_CREATION_MODELS.find((item) => models.includes(item)) ?? "fasterliveportrait");
-  const [audioSource, setAudioSource] = useState<VideoCreationAudioSource>("upload");
+  const [audioSource, setAudioSource] = useState<VideoCreationAudioSource>(timelineMode ? "tts_text" : "upload");
   const [audioFile, setAudioFile] = useState<File | null>(null);
   const [sourceAssetBusy, setSourceAssetBusy] = useState(false);
   const [text, setText] = useState("欢迎使用 OpenTalking 视频创作。请选择数字人形象和音色，生成一段离线口播视频。");
@@ -840,6 +835,21 @@ export function VideoCreationWorkspace({
   }, [voiceCatalog]);
 
   const handlePreviewTts = useCallback(async () => {
+    const editor = timeline.current;
+    async function receiveAudio(blob: Blob, name: string, notice: string) {
+      if (timelineMode) {
+        editor?.addBlob(blob, name, "audio");
+        return;
+      }
+      if (ttsPreviewUrlRef.current) URL.revokeObjectURL(ttsPreviewUrlRef.current);
+      const url = URL.createObjectURL(blob);
+      ttsPreviewUrlRef.current = url;
+      const audio = ttsPreviewAudioRef.current ?? new Audio();
+      ttsPreviewAudioRef.current = audio;
+      audio.src = url;
+      await audio.play();
+      onNotify?.(notice, "success");
+    }
     if (duoDialogSelected) {
       if (duoDialogLines.some((line) => !line.text.trim())) {
         onNotify?.("请补全双人对话文本。", "info");
@@ -848,21 +858,7 @@ export function VideoCreationWorkspace({
       setTtsPreviewing(true);
       try {
         const blob = await requestDuoDialogPreview(duoDialogRequest(duoDialogLines, duoDialogSpeakers, duoDialogGapMs));
-        if (ttsPreviewUrlRef.current) {
-          URL.revokeObjectURL(ttsPreviewUrlRef.current);
-        }
-        const url = URL.createObjectURL(blob);
-        ttsPreviewUrlRef.current = url;
-      if (timelineMode) {
-        const timelineUrl = URL.createObjectURL(blob);
-        timelineUrls.current.push(timelineUrl);
-        setTimelineSources((items) => [...items, { id: crypto.randomUUID(), name: "生成的口播音频", url: timelineUrl, kind: "audio" }]);
-      }
-        const audio = ttsPreviewAudioRef.current ?? new Audio();
-        ttsPreviewAudioRef.current = audio;
-        audio.src = url;
-        await audio.play();
-        onNotify?.("正在播放双人对话试听。", "success");
+        await receiveAudio(blob, "双人对话 · " + (duoDialogLines[0]?.text.slice(0, 18) ?? ""), "正在播放双人对话试听。");
       } catch (error) {
         console.warn("video creation duo dialog preview failed", error);
         const detail = error instanceof ApiError ? error.detail : null;
@@ -899,21 +895,7 @@ export function VideoCreationWorkspace({
           indexttsEmotionAudioFile,
         }),
       );
-      if (ttsPreviewUrlRef.current) {
-        URL.revokeObjectURL(ttsPreviewUrlRef.current);
-      }
-      const url = URL.createObjectURL(blob);
-      ttsPreviewUrlRef.current = url;
-      if (timelineMode) {
-        const timelineUrl = URL.createObjectURL(blob);
-        timelineUrls.current.push(timelineUrl);
-        setTimelineSources((items) => [...items, { id: crypto.randomUUID(), name: "生成的口播音频", url: timelineUrl, kind: "audio" }]);
-      }
-      const audio = ttsPreviewAudioRef.current ?? new Audio();
-      ttsPreviewAudioRef.current = audio;
-      audio.src = url;
-      await audio.play();
-      onNotify?.("正在播放试听音频。", "success");
+      await receiveAudio(blob, "口播 · " + previewText.slice(0, 18), "正在播放试听音频。");
     } catch (error) {
       console.warn("video creation tts preview failed", error);
       const detail = error instanceof ApiError ? error.detail : null;
@@ -1263,7 +1245,7 @@ export function VideoCreationWorkspace({
           <div className="flex items-center justify-between gap-3">
             <div>
               <p className="text-xs font-medium text-slate-500">Source</p>
-              <h1 className="mt-1 text-base font-semibold text-slate-950">视频创作</h1>
+              <h1 className="mt-1 text-base font-semibold text-slate-950">{timelineMode ? "时间线制作" : "视频创作"}</h1>
             </div>
             <button
               type="button"
@@ -1313,7 +1295,9 @@ export function VideoCreationWorkspace({
           ) : null}
           {timelineMode && <><button type="button" className="mt-4 w-full rounded-lg bg-cyan-600 p-2 text-sm font-semibold text-white" onClick={() => setAvatarPickerOpen(true)}>选择 / 更换形象</button>
             {selectedAvatar && <div className="mt-3 rounded-lg border p-3"><img className="h-36 w-full object-contain" src={buildApiUrl(`/avatars/${encodeURIComponent(selectedAvatar.id)}/preview`)} alt={selectedAvatar.name ?? selectedAvatar.id} /><p className="mt-2 text-sm font-semibold">{selectedAvatar.name ?? selectedAvatar.id}</p></div>}
-            <VideoTimeline key={selectedAvatar?.id ?? "empty"} avatarId={selectedAvatar?.id ?? ""} sources={timelineSources} libraryOnly onSourceAdded={(source) => setTimelineSources((items) => [...items, source])} />
+            <AvatarActionLibrary key={selectedAvatar?.id ?? "empty"} avatarId={selectedAvatar?.id ?? ""}
+              onAdd={source => timeline.current?.add(source)}
+              onImport={file => timeline.current?.addBlob(file, file.name, "video")} />
           </>}
           <div role={timelineMode && avatarPickerOpen ? "dialog" : undefined} aria-modal={timelineMode && avatarPickerOpen ? true : undefined} aria-label={timelineMode ? "选择数字人形象" : undefined} className={timelineMode ? (avatarPickerOpen ? "fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 p-6" : "hidden") : "mt-4 space-y-2"}>
             {timelineMode && <div className="mx-auto max-w-xl rounded-t-xl bg-white p-4"><h2 className="font-semibold">选择数字人形象</h2><button type="button" onClick={() => setAvatarPickerOpen(false)}>关闭</button></div>}
@@ -1349,6 +1333,14 @@ export function VideoCreationWorkspace({
 
         <section className={`flex min-h-[30rem] min-w-0 flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm ${timelineMode ? "xl:col-start-3 xl:row-start-1" : ""}`}>
           <div className="border-b border-slate-200 px-4 py-3">
+            {timelineMode && <div className="flex items-center justify-between gap-3">
+              <h2 className="text-base font-semibold">{audioPanel ? "音频制作" : "生成视频素材"}</h2>
+              <button type="button" className="rounded border px-2 py-1 text-xs" onClick={() => {
+                setVideoSettingsOpen(!videoSettingsOpen);
+                setCreationMode("spoken_video");
+              }}>{audioPanel ? "生成视频素材" : "返回音频制作"}</button>
+            </div>}
+            {!audioPanel && <>
             <p className="text-xs font-medium text-slate-500">Offline Generation</p>
             <h2 className="text-base font-semibold text-slate-950">离线数字人口播</h2>
             <div className="mt-3 flex flex-wrap gap-2">
@@ -1372,8 +1364,10 @@ export function VideoCreationWorkspace({
                 图片生成参考视频
               </button>
             </div>
+            </>}
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto p-4">
+            {!audioPanel && <>
             <div className="grid gap-4 lg:grid-cols-2">
               <label className="block text-sm font-medium text-slate-700">
                 生成模型
@@ -1513,6 +1507,7 @@ export function VideoCreationWorkspace({
             ) : null}
 
             {effectiveModel === "latentsync" && <p className="mt-3 rounded-lg border border-cyan-200 bg-cyan-50 p-3 text-xs text-cyan-800">LatentSync 使用服务端独立 Python 环境执行离线口型同步，需要形象包含参考视频。首次使用请配置 LATENTSYNC 路径；不支持实时推流。</p>}
+            </>}
             {!isReferenceVideoMode ? (
               <div className="mt-5">
                 <p className="text-sm font-semibold text-slate-800">音频来源</p>
@@ -1567,11 +1562,7 @@ export function VideoCreationWorkspace({
                 <input type="file" accept="audio/*,.webm,.mp3,.wav,.m4a,.aac,.flac,.ogg" className="mt-3 block w-full text-xs" onChange={(event) => {
                   const file = event.currentTarget.files?.[0] ?? null;
                   setAudioFile(file);
-                  if (timelineMode && file) {
-                    const url = URL.createObjectURL(file);
-                    timelineUrls.current.push(url);
-                    setTimelineSources((items) => [...items, { id: crypto.randomUUID(), name: file.name, url, kind: "audio" }]);
-                  }
+                  if (timelineMode && file) timeline.current?.addBlob(file, file.name, "audio");
                 }} />
                 {audioFile ? <span className="mt-2 block text-xs font-medium text-cyan-700">已选择：{audioFile.name}</span> : null}
               </label>
@@ -1648,7 +1639,7 @@ export function VideoCreationWorkspace({
                     disabled={ttsPreviewing || duoDialogLines.some((line) => !line.text.trim())}
                     className="rounded-lg border border-cyan-200 bg-cyan-50 px-3 py-1.5 text-xs font-semibold text-cyan-700 transition hover:bg-cyan-100 disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    {ttsPreviewing ? "试听中..." : "试听对话"}
+                    {timelineMode ? (ttsPreviewing ? "生成中…" : "生成对话并加入音轨") : (ttsPreviewing ? "试听中..." : "试听对话")}
                   </button>
                 </div>
                 <div className="space-y-3">
@@ -1909,20 +1900,21 @@ export function VideoCreationWorkspace({
                 </div>
                 {canPreviewTts ? (
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white p-3">
-                    <span className="text-xs font-medium text-slate-500">试听当前文本、模型和音色后再生成视频。</span>
+                    <span className="text-xs font-medium text-slate-500">{timelineMode ? "音频将追加在音轨末尾。" : "试听当前文本、模型和音色后再生成视频。"}</span>
                     <button
                       type="button"
                       onClick={() => void handlePreviewTts()}
                       disabled={ttsPreviewing || !text.trim()}
                       className="rounded-lg border border-cyan-200 bg-cyan-50 px-3 py-1.5 text-xs font-semibold text-cyan-700 transition hover:bg-cyan-100 disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      {ttsPreviewing ? "试听中..." : "试听口播"}
+                      {timelineMode ? (ttsPreviewing ? "生成中…" : "生成口播并加入音轨") : (ttsPreviewing ? "试听中..." : "试听口播")}
                     </button>
                   </div>
                 ) : null}
               </div>
             ) : null}
 
+            {!audioPanel && <>
             <div className="mt-5 flex flex-wrap items-center gap-3">
               <button type="button" disabled={generating || !selectedAvatar || !availableVideoModels.length} onClick={() => void handleGenerate()} className="rounded-lg bg-slate-950 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50">
                 {generating ? "生成中..." : "生成并保存"}
@@ -2019,6 +2011,7 @@ export function VideoCreationWorkspace({
                 </div>
               </div>
             ) : null}
+            </>}
           </div>
         </section>
 
@@ -2026,7 +2019,8 @@ export function VideoCreationWorkspace({
           <p className="text-xs font-medium text-slate-500">Composition</p>
           <h2 className="mt-1 text-base font-semibold text-slate-950">{timelineMode ? "画面与时间线" : "构图设置"}</h2>
           {timelineMode ? (
-            <VideoTimeline key={selectedAvatar?.id ?? "empty"} avatarId={selectedAvatar?.id ?? ""} sources={result && result.avatar_id === selectedAvatar?.id ? [...timelineSources, { id: result.id, name: result.title, kind: "video", url: buildApiDownloadUrl(result.download_url) }] : timelineSources} backgroundUrl={selectedVideoBackground?.kind === "image" ? sceneBackgroundUrl(selectedVideoBackground) : undefined} previewClassName={selectedVideoOutputSize.previewClassName} backgroundColor={selectedScene?.background_color} avatarLayer={videoAvatarPreviewLayer ?? undefined} compositionControls={compositionControls} outputSizeLabel={`${selectedVideoOutputSize.width}×${selectedVideoOutputSize.height}`} />
+            <VideoTimeline key={selectedAvatar?.id ?? "empty"} avatarId={selectedAvatar?.id ?? ""} ref={timeline}
+              renderedVideo={result && result.avatar_id === selectedAvatar?.id ? { id: result.id, name: result.title, kind: "video", url: buildApiDownloadUrl(result.download_url) } : undefined} backgroundUrl={selectedVideoBackground?.kind === "image" ? sceneBackgroundUrl(selectedVideoBackground) : undefined} previewClassName={selectedVideoOutputSize.previewClassName} backgroundColor={selectedScene?.background_color} avatarLayer={videoAvatarPreviewLayer ?? undefined} compositionControls={compositionControls} outputSizeLabel={`${selectedVideoOutputSize.width}×${selectedVideoOutputSize.height}`} />
           ) : (
             <>
           <div className="mt-4 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-950 p-3">
