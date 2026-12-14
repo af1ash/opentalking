@@ -44,6 +44,8 @@ export function createLiveTalkVideo(input: {
   title: string;
   model: LiveTalkModel;
   audioFile: File;
+  message: string;
+  voiceId: string;
   timeline: string;
 }): Promise<ExportVideoItem> {
   const form = new FormData();
@@ -52,6 +54,8 @@ export function createLiveTalkVideo(input: {
   form.set("model", input.model);
   form.set("title", input.title);
   form.set("audio_file", input.audioFile);
+  form.set("message", input.message);
+  form.set("voice", input.voiceId);
   form.set("timeline", input.timeline);
   return apiPostForm<ExportVideoItem>(`${route}/video`, form);
 }

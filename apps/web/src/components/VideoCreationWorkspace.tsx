@@ -1200,9 +1200,10 @@ export function VideoCreationWorkspace({
         height: selectedVideoOutputSize.height,
         aspectRatio: videoOutputAspect,
       });
-      const audioFile = await renderTimelineAudio(audioClips);
+      const { audioFile, message } = await renderTimelineAudio(audioClips);
       const item = await createLiveTalkVideo({
         avatarId: liveTalkAvatar.id, avatarName: liveTalkAvatar.name, title, model: liveTalkModel, audioFile, timeline: timelineJson,
+        message, voiceId: selectedLiveTalkVoiceId,
       });
       setResult(item);
       onExportCreated?.(item);

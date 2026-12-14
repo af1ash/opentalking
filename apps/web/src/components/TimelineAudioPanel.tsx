@@ -160,11 +160,12 @@ export function TimelineAudioPanel({
       const segments: NarrationAudio[] = [];
       for (const block of selection) {
         const index = blocks.indexOf(block);
-        if (!block.text.trim()) continue;
-        const generated = await synthesize(block.text.trim());
+        const text = block.text.trim();
+        if (!text) continue;
+        const generated = await synthesize(text);
         if (!mounted.current) return;
         segments.push({
-          id: block.id, name: `${blockNumber(index)} · ${voiceLabel}`, playbackRate: block.rate,
+          id: block.id, name: `${blockNumber(index)} · ${voiceLabel}`, playbackRate: block.rate, text,
           ...generated,
         });
       }

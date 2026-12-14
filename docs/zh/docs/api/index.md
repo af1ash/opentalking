@@ -53,6 +53,7 @@ multipart 上传（`multipart/form-data`）。
 `POST /offline-video/livetalk/audio` 返回 WAV，响应头 `X-LiveTalk-Audio-Id` 和 `X-LiveTalk-TTS-Model` 提供生成的音频 UUID 和合成模型。
 
 当前视频合成使用已混合的 WAV。时间线 JSON 随任务保存，源媒体文件独立于 JSON。
+上传混合音频时，`message` 传入按片段起始时间排列、用换行拼接的配音原文，`voice` 传入生成时选中的 LiveTalk 音色 UUID。本地导入的音频没有配音文案时只参与混音。
 
 ## 端点汇总
 

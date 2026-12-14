@@ -70,6 +70,7 @@ def test_voice_list_and_audio_use_livetalk_contract(monkeypatch, tmp_path):
 @pytest.mark.parametrize("script_fields", [(), ("vscript",), ("timeline",), ("vscript", "timeline")])
 def test_video_uses_livetalk_audio_id_and_saves_local_export(monkeypatch, tmp_path, script_fields):
     seen = []
+    message = "第一段。\n第二段。"
     vscript = json.dumps([{"id": "action-1", "startTime": 0, "duration": 3}])
     timeline = json.dumps({
         "version": 1, "resolution": {"width": 720, "height": 1280}, "aspect_ratio": "9:16",
@@ -90,6 +91,8 @@ def test_video_uses_livetalk_audio_id_and_saves_local_export(monkeypatch, tmp_pa
             return httpx.Response(200, json={"status": "success", "data": {"avatars": [{"id": AVATAR_ID, "name": "主播"}]}})
         if route == "audio/upload":
             assert b'name="audio_file"; filename="source.wav"' in req.content
+            assert f'name="message"\r\n\r\n{message}\r\n'.encode() in req.content
+            assert f'name="voice"\r\n\r\n{VOICE_ID}\r\n'.encode() in req.content
             return httpx.Response(200, json={"status": "success", "data": {"id": AUDIO_ID, "audio_file": "/media/audio.wav"}})
         if route == "video/create":
             assert json.loads(req.content) == {
@@ -104,6 +107,7 @@ def test_video_uses_livetalk_audio_id_and_saves_local_export(monkeypatch, tmp_pa
     with _api(monkeypatch, tmp_path, upstream) as api:
         form = {
             "avatar_id": "local-avatar", "avatar_name": "主播", "title": "样片",
+            "message": message, "voice": VOICE_ID,
             **submitted_scripts,
         }
         no_audio = api.post(f"{ROUTE}/video", data={**form, "text": "测试", "voice_id": VOICE_ID})

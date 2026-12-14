@@ -31,12 +31,13 @@ function wavFile(samples: Float32Array): File {
   return new File([data], "timeline.wav", { type: "audio/wav" });
 }
 
-export async function renderTimelineAudio(clips: readonly TimelineClip[]): Promise<File> {
+export async function renderTimelineAudio(clips: readonly TimelineClip[]): Promise<{ audioFile: File; message: string }> {
+  const orderedClips = [...clips].sort((left, right) => left.start - right.start);
   const duration = Math.max(...clips.map(clipEnd));
   const context = new OfflineAudioContext(1, Math.ceil(duration * SAMPLE_RATE), SAMPLE_RATE);
   const buffers = new Map<string, AudioBuffer>();
 
-  for (const clip of clips) {
+  for (const clip of orderedClips) {
     let buffer = buffers.get(clip.url);
     if (!buffer) {
       try {
@@ -58,5 +59,6 @@ export async function renderTimelineAudio(clips: readonly TimelineClip[]): Promi
   }
 
   const rendered = await context.startRendering();
-  return wavFile(rendered.getChannelData(0));
+  const message = orderedClips.map((clip) => clip.narrationText).filter(Boolean).join("\n");
+  return { audioFile: wavFile(rendered.getChannelData(0)), message };
 }

@@ -24,6 +24,7 @@ export type TimelineClip = TimelineSource & {
   sourceDuration: number;
   playbackRate: number;
   narrationId?: string;
+  narrationText?: string;
 };
 let clipSerial = 0;
 export function newClipId(): string {

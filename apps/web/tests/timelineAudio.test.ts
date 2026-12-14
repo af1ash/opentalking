@@ -3,7 +3,7 @@ import test from "node:test";
 import { renderTimelineAudio } from "../src/lib/timelineAudio";
 import type { TimelineClip } from "../src/lib/timelineEditing";
 
-test("renders a WAV using edited clip offsets, speeds, and gaps", async (t) => {
+test("renders a WAV and combines available narration text in timeline order", async (t) => {
   const decoded = {} as AudioBuffer;
   const scheduled: number[][] = [];
   const fetch = t.mock.method(globalThis, "fetch", async () => new Response("fake source audio"));
@@ -44,10 +44,16 @@ test("renders a WAV using edited clip offsets, speeds, and gaps", async (t) => {
     id: "first", url: "blob:voice", name: "配音 01", kind: "audio", track: 2,
     sourceId: "voice-source", origin: "narration",
     start: 0.5, duration: 1, sourceDuration: 4, sourceStart: 0.25, playbackRate: 1.5,
+    narrationText: "第一段。",
   };
-  const wav = await renderTimelineAudio([first, { ...first, id: "second", start: 2, sourceStart: 2, playbackRate: 1 }]);
+  const { audioFile: wav, message } = await renderTimelineAudio([
+    { ...first, id: "second", start: 2, sourceStart: 2, playbackRate: 1, narrationText: "第二段。" },
+    { ...first, id: "imported", start: 1.5, duration: 0.25, origin: "local_file", narrationText: undefined },
+    first,
+  ]);
+  assert.equal(message, "第一段。\n第二段。");
   assert.equal(fetch.mock.callCount(), 1);
-  assert.deepEqual(scheduled, [[1.5, 0.5, 0.25, 1.5], [1, 2, 2, 3]]);
+  assert.deepEqual(scheduled, [[1.5, 0.5, 0.25, 1.5], [1.5, 1.5, 0.25, 1.75], [1, 2, 2, 3]]);
   assert.equal(wav.type, "audio/wav");
   const data = await wav.arrayBuffer();
   const view = new DataView(data);

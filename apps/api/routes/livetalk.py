@@ -250,6 +250,8 @@ async def generate_video(
     model: str = Form("musetalk"),
     vscript: str = Form(""),
     timeline: str = Form(""),
+    message: str = Form(""),
+    voice: str = Form("upload"),
     audio_file: UploadFile | None = File(None),
 ):
     settings = request.app.state.settings
@@ -264,7 +266,7 @@ async def generate_video(
         live_avatar_id = await _resolve_avatar(client, settings, avatar_id, avatar_name)
         filename = audio_file.filename or "audio.wav"
         uploaded = _payload(await client.post("audio/upload", data={
-            "model_name": "upload", "message": filename, "voice": "upload",
+            "model_name": "upload", "message": message, "voice": voice,
         }, files={"audio_file": (filename, audio_file.file, audio_file.content_type)}))
         audio_id = _media_id(uploaded, "audio_file")
         video_request = {

@@ -54,6 +54,7 @@ The top-level `resolution` stores the selected output's pixel `width` and `heigh
 `POST /offline-video/livetalk/audio` returns WAV with the audio UUID and model in the `X-LiveTalk-Audio-Id` and `X-LiveTalk-TTS-Model` response headers.
 
 Video generation currently uses the mixed WAV. The timeline JSON is stored with the job, and source media files are separate from the JSON.
+When uploading the mix, `message` contains the original narration text joined with newlines in clip start order. The `voice` field carries the LiveTalk voice UUID selected at generation time. Local audio without narration text contributes only to the mix.
 
 ## Endpoint summary
 
