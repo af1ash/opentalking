@@ -39,6 +39,18 @@ multipart 上传（`multipart/form-data`）。
 - 音色 `entry_id` —— SQLite 音色目录中的整型主键。
 - `job_id` —— FlashTalk 离线 bundle 任务分配的 UUID4 字符串。
 
+## 离线视频时间线
+
+`POST /offline-video/livetalk/video` 接收 multipart 表单中的 WAV 文件 `audio_file` 和 JSON 字符串 `vscript`。OpenTalking 把 `vscript` 转发给 LiveTalk 的 `POST /digital-human/api/video/create`。LiveTalk 将原字符串存入视频记录。
+
+时间线对象包含 `version: 1`、`time_unit: "seconds"`、编辑帧率 `fps: 30`、总时长 `duration` 和有序片段数组 `clips`。
+
+- 片段的 `id` 标识单次使用，`kind` 区分 `video` 和 `audio`。轨道 `track` 从 0 开始，两条视频轨分别为 0 和 1，音频轨为 2。重叠时使用轨道号较高的视频，同轨取数组中靠后的片段。
+- `start` 和 `duration` 描述片段在时间线上的位置和长度。`source_start` 与 `source_end` 是裁剪后的源区间，`playback_rate` 是相对源素材的播放倍速。源出点等于源入点加上时间线时长乘以倍速。
+- `source` 提供源素材的 `id`、`origin`、`name` 和原始 `duration`。动作素材使用 LiveTalk UUID，已生成的视频使用 OpenTalking 导出 ID，本地素材和配音使用时间线内的引用。`narration_id` 可将配音片段关联到文本卡片。
+
+当前视频合成使用已混合的 WAV。时间线 JSON 随任务保存，源媒体文件独立于 JSON。
+
 ## 端点汇总
 
 | 方法 | 路径 | 分组 |
@@ -78,6 +90,7 @@ multipart 上传（`multipart/form-data`）。
 | `POST` | `/voices/clone` | TTS 与音色 |
 | `DELETE` | `/voices/{entry_id}` | TTS 与音色 |
 | `GET` | `/voice-uploads/{token}` | TTS 与音色 |
+| `POST` | `/offline-video/livetalk/video` | 离线视频时间线 |
 
 ## 典型请求顺序
 

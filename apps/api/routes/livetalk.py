@@ -243,6 +243,7 @@ async def generate_video(
     avatar_name: str = Form(""),
     title: str = Form(""),
     model: str = Form("musetalk"),
+    vscript: str = Form(""),
     audio_file: UploadFile | None = File(None),
 ):
     settings = request.app.state.settings
@@ -260,9 +261,12 @@ async def generate_video(
             "model_name": "upload", "message": filename, "voice": "upload",
         }, files={"audio_file": (filename, audio_file.file, audio_file.content_type)}))
         audio_id = _media_id(uploaded, "audio_file")
-        video = _payload(await client.post("video/create", json={
+        video_request = {
             "avatar_id": live_avatar_id, "audio_id": audio_id, "model_name": model, "vformat": "mp4",
-        }))
+        }
+        if vscript:
+            video_request["vscript"] = vscript
+        video = _payload(await client.post("video/create", json=video_request))
         video_id = _media_id(video, "video_file")
 
         with TemporaryDirectory(prefix="opentalking-livetalk-") as directory:

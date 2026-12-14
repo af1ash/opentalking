@@ -31,6 +31,7 @@ import {
 } from "../lib/api";
 import { createLiveTalkVideo, getLiveTalkAvatars, getLiveTalkVoices, LIVETALK_VIDEO_MODELS, synthesizeLiveTalkAudio, type LiveTalkAvatar, type LiveTalkModel, type LiveTalkVoice } from "../lib/livetalk";
 import { renderTimelineAudio } from "../lib/timelineAudio";
+import { serializeTimeline } from "../lib/timelineEditing";
 import type { VoiceCloneApplication } from "../lib/voiceCloneApply";
 import { modelLabel } from "../lib/modelLabels";
 import {
@@ -1181,8 +1182,9 @@ export function VideoCreationWorkspace({
 
   async function handleTimelineGenerate() {
     if (!liveTalkAvatar || generating) return;
-    const audioClips = timeline.current?.getAudioClips();
-    if (!audioClips?.length) {
+    const clips = timeline.current?.getClips() ?? [];
+    const audioClips = clips.filter((clip) => clip.kind === "audio");
+    if (!audioClips.length) {
       onNotify?.("时间线上没有音频，请先生成或导入音频。", "info");
       return;
     }
@@ -1193,9 +1195,10 @@ export function VideoCreationWorkspace({
     setHlsPreviewActive(false);
     setHlsPlayerState("idle");
     try {
+      const vscript = serializeTimeline(clips);
       const audioFile = await renderTimelineAudio(audioClips);
       const item = await createLiveTalkVideo({
-        avatarId: liveTalkAvatar.id, avatarName: liveTalkAvatar.name, title, model: liveTalkModel, audioFile,
+        avatarId: liveTalkAvatar.id, avatarName: liveTalkAvatar.name, title, model: liveTalkModel, audioFile, vscript,
       });
       setResult(item);
       onExportCreated?.(item);
@@ -2052,7 +2055,8 @@ export function VideoCreationWorkspace({
     if (liveTalkAvatar && !featuredAvatars.includes(liveTalkAvatar)) featuredAvatars[2] = liveTalkAvatar;
     const currentAvatars = avatarPickerOpen ? liveTalkAvatars : featuredAvatars;
     const renderedVideo = result && result.avatar_id === liveTalkAvatar?.id ? {
-      id: result.id, name: result.title, kind: "video" as const, url: buildApiDownloadUrl(result.download_url),
+      id: result.id, name: result.title, kind: "video" as const, origin: "opentalking_export" as const,
+      url: buildApiDownloadUrl(result.download_url),
     } : undefined;
 
     return <>

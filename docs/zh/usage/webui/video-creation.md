@@ -127,7 +127,7 @@ LiveTalk 口型视频支持 MuseTalk 和 LatentSync，并保存到 OpenTalking �
 - 使用缩放滑杆放大时间线；开启吸附后，移动片段会吸附到播放头或同轨片段边缘，按住 `Shift` 拖动可临时关闭吸附。
 - 支持撤销、重做和删除；方向键按 30 fps 的一帧微调位置，`Shift` 加方向键按一秒微调，`Delete` 删除，`Ctrl/⌘ Z` 撤销，`Ctrl/⌘ Shift Z` 重做。一次拖动只产生一条撤销记录。
 
-重叠的视频由视频 2 覆盖视频 1；视频原声静音，音频轨道独立播放。更换形象会清空当前时间线和已选素材。编辑数据仅保留在当前页面，尚不支持保存工程或导出时间线合成视频；右侧生成按钮仍生成原有离线任务的视频。媒体格式需要浏览器支持，尚未进行真实浏览器播放验证。
+重叠时，视频 2 覆盖视频 1。视频原声静音，音频轨道独立播放。更换形象会清空当前时间线和已选素材。点击「生成与保存」会把当前编辑快照作为 [`vscript`](../../docs/api/index.md#离线视频时间线) 随混合音频发送给 LiveTalk。输出仍是根据音轨生成的口型视频。媒体格式需要浏览器支持。
 
 动作素材接口：形象目录来自 LiveTalk 的 `GET /digital-human/api/avatar/retrieve`，动作目录来自 `GET /digital-human/api/framesequence/retrieve?avatar_id=<UUID>&isstatic=false`。预览和入轨视频由 OpenTalking 转发 LiveTalk 的媒体流。
 

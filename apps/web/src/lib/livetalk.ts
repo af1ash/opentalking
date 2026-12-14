@@ -5,7 +5,7 @@ const route = "/offline-video/livetalk";
 
 export type LiveTalkVoice = { id: string; name: string; description?: string | null; sample_url: string | null };
 export type LiveTalkAvatar = { id: string; name: string; width: number | null; height: number | null; preview_url: string | null };
-export type LiveTalkAction = TimelineSource & { duration?: number | null };
+export type LiveTalkAction = TimelineSource & { origin: "livetalk_action"; duration?: number | null };
 export type LiveTalkModel = "musetalk" | "latentsync";
 export const LIVETALK_VIDEO_MODELS: LiveTalkModel[] = ["musetalk", "latentsync"];
 
@@ -15,8 +15,8 @@ export async function getLiveTalkAvatars(signal: AbortSignal): Promise<LiveTalkA
 }
 
 export async function getLiveTalkActions(avatarId: string, signal: AbortSignal): Promise<LiveTalkAction[]> {
-  const { items } = await apiGet<{ items: LiveTalkAction[] }>(`${route}/avatars/${encodeURIComponent(avatarId)}/actions`, { signal });
-  return items.map((item) => ({ ...item, url: buildApiUrl(item.url) }));
+  const { items } = await apiGet<{ items: Omit<LiveTalkAction, "origin">[] }>(`${route}/avatars/${encodeURIComponent(avatarId)}/actions`, { signal });
+  return items.map((item) => ({ ...item, origin: "livetalk_action", url: buildApiUrl(item.url) }));
 }
 
 export async function getLiveTalkVoices(): Promise<LiveTalkVoice[]> {
@@ -34,6 +34,7 @@ export function createLiveTalkVideo(input: {
   title: string;
   model: LiveTalkModel;
   audioFile: File;
+  vscript: string;
 }): Promise<ExportVideoItem> {
   const form = new FormData();
   form.set("avatar_id", input.avatarId);
@@ -41,5 +42,6 @@ export function createLiveTalkVideo(input: {
   form.set("model", input.model);
   form.set("title", input.title);
   form.set("audio_file", input.audioFile);
+  form.set("vscript", input.vscript);
   return apiPostForm<ExportVideoItem>(`${route}/video`, form);
 }

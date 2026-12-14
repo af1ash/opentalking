@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  FRAME, clipEnd, emptyHistory, moveClip, replaceNarration, snapStart, sourceTime, splitClip,
+  FRAME, clipEnd, emptyHistory, moveClip, replaceNarration, serializeTimeline, snapStart, sourceTime, splitClip,
   stretchClip, timelineReducer, trimClip, type NarrationClip, type TimelineClip,
 } from "../src/lib/timelineEditing";
 
 const clip: TimelineClip = {
   id: "clip", name: "presenter", kind: "video", url: "/video.mp4",
+  sourceId: "action-id", origin: "livetalk_action",
   start: 5, duration: 4, track: 0, sourceStart: 2, sourceDuration: 12, playbackRate: 1,
 };
 const near = (actual: number, expected: number) => assert.ok(Math.abs(actual - expected) < 1e-7, `${actual} != ${expected}`);
@@ -72,6 +73,38 @@ test("splitting a trimmed, stretched clip keeps source playback continuous", () 
   assert.equal(splitClip(clip, clip.start, "bad"), null);
   assert.equal(splitClip(clip, clipEnd(clip), "bad"), null);
   assert.equal(splitClip(clip, 100, "bad"), null);
+});
+
+test("vscript preserves track placement and the shared source of edited clips", () => {
+  const edited = stretchClip(trimClip(clip, "left", 2), "right", 2);
+  const [left, right] = splitClip(edited, 9, "right")!;
+  const audio: NarrationClip = {
+    ...clip, id: "narration-clip", sourceId: "audio-source", name: "配音 01", kind: "audio",
+    url: "blob:voice", origin: "narration", narrationId: "line-1",
+    track: 2, start: 0, duration: 3, sourceStart: 0, sourceDuration: 3,
+  };
+  const vscript = serializeTimeline([left, moveClip(right, 12, 1), audio]);
+  assert.ok(!vscript.includes("blob:"));
+  assert.deepEqual(JSON.parse(vscript), {
+    version: 1, time_unit: "seconds", fps: 30, duration: 14,
+    clips: [
+      {
+        id: "clip", kind: "video", track: 0, start: 7, duration: 2,
+        source_start: 4, source_end: 5, playback_rate: 0.5,
+        source: { id: "action-id", origin: "livetalk_action", name: "presenter", duration: 12 },
+      },
+      {
+        id: "right", kind: "video", track: 1, start: 12, duration: 2,
+        source_start: 5, source_end: 6, playback_rate: 0.5,
+        source: { id: "action-id", origin: "livetalk_action", name: "presenter", duration: 12 },
+      },
+      {
+        id: "narration-clip", kind: "audio", track: 2, start: 0, duration: 3,
+        source_start: 0, source_end: 3, playback_rate: 1, narration_id: "line-1",
+        source: { id: "audio-source", origin: "narration", name: "配音 01", duration: 3 },
+      },
+    ],
+  });
 });
 
 test("snapping aligns starts and ends to playhead and neighbors only in the target track", () => {

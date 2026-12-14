@@ -42,6 +42,7 @@ test("renders a WAV using edited clip offsets, speeds, and gaps", async (t) => {
 
   const first: TimelineClip = {
     id: "first", url: "blob:voice", name: "配音 01", kind: "audio", track: 2,
+    sourceId: "voice-source", origin: "narration",
     start: 0.5, duration: 1, sourceDuration: 4, sourceStart: 0.25, playbackRate: 1.5,
   };
   const wav = await renderTimelineAudio([first, { ...first, id: "second", start: 2, sourceStart: 2, playbackRate: 1 }]);

@@ -5,8 +5,10 @@ export type TimelineSource = {
   name: string;
   url: string;
   kind: "video" | "audio";
+  origin: "livetalk_action" | "opentalking_export" | "local_file" | "narration";
 };
 export type TimelineClip = TimelineSource & {
+  sourceId: string;
   start: number;
   duration: number;
   track: number;
@@ -27,6 +29,32 @@ export const frameTime = (value: number) => Math.round(value * TIMELINE_FPS) / T
 export const clipEnd = (clip: TimelineClip) => clip.start + clip.duration;
 export const sourceTime = (clip: TimelineClip, timelineTime: number) =>
   clip.sourceStart + clamp(timelineTime - clip.start, 0, clip.duration) * clip.playbackRate;
+
+export function serializeTimeline(clips: readonly TimelineClip[]): string {
+  return JSON.stringify({
+    version: 1,
+    time_unit: "seconds",
+    fps: TIMELINE_FPS,
+    duration: clips.reduce((end, clip) => Math.max(end, clipEnd(clip)), 0),
+    clips: clips.map((clip) => ({
+      id: clip.id,
+      kind: clip.kind,
+      track: clip.track,
+      start: clip.start,
+      duration: clip.duration,
+      source_start: clip.sourceStart,
+      source_end: clip.sourceStart + clip.duration * clip.playbackRate,
+      playback_rate: clip.playbackRate,
+      narration_id: clip.narrationId,
+      source: {
+        id: clip.sourceId,
+        origin: clip.origin,
+        name: clip.name,
+        duration: clip.sourceDuration,
+      },
+    })),
+  });
+}
 
 export function moveClip(clip: TimelineClip, start: number, track: number): TimelineClip {
   return { ...clip, start: Math.max(0, frameTime(start)), track: clip.kind === "audio" ? 2 : clamp(Math.round(track), 0, 1) };

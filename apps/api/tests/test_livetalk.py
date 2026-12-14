@@ -66,6 +66,14 @@ def test_voice_list_and_audio_use_livetalk_contract(monkeypatch, tmp_path):
 
 def test_video_uses_livetalk_audio_id_and_saves_local_export(monkeypatch, tmp_path):
     seen = []
+    vscript = json.dumps({
+        "version": 1, "time_unit": "seconds", "fps": 30, "duration": 3,
+        "clips": [{
+            "id": "clip-1", "kind": "audio", "track": 2, "start": 0, "duration": 3,
+            "source_start": 1, "source_end": 2.5, "playback_rate": 0.5,
+            "source": {"id": "source-1", "origin": "narration", "name": "配音", "duration": 4},
+        }],
+    }, ensure_ascii=False)
 
     def upstream(req):
         route = req.url.path.removeprefix("/digital-human/api/")
@@ -78,6 +86,7 @@ def test_video_uses_livetalk_audio_id_and_saves_local_export(monkeypatch, tmp_pa
         if route == "video/create":
             assert json.loads(req.content) == {
                 "avatar_id": AVATAR_ID, "audio_id": AUDIO_ID, "model_name": "musetalk", "vformat": "mp4",
+                "vscript": vscript,
             }
             return httpx.Response(200, json={"status": "success", "data": {"id": VIDEO_ID, "video_file": "/media/video.mp4", "duration": 3}})
         assert route == "video/stream"
@@ -85,7 +94,7 @@ def test_video_uses_livetalk_audio_id_and_saves_local_export(monkeypatch, tmp_pa
         return httpx.Response(200, content=b"test-mp4", headers={"content-type": "video/mp4"})
 
     with _api(monkeypatch, tmp_path, upstream) as api:
-        form = {"avatar_id": "local-avatar", "avatar_name": "主播", "title": "样片"}
+        form = {"avatar_id": "local-avatar", "avatar_name": "主播", "title": "样片", "vscript": vscript}
         no_audio = api.post(f"{ROUTE}/video", data={**form, "text": "测试", "voice_id": VOICE_ID})
         assert no_audio.status_code == 400
         assert "请先生成或导入音频" in no_audio.json()["detail"]

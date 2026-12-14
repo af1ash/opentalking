@@ -8,7 +8,7 @@ export type TimelineEditor = {
   add: (source: TimelineSource) => void;
   addBlob: (blob: Blob, name: string, kind: TimelineSource["kind"]) => void;
   setNarration: (segments: NarrationAudio[]) => Promise<void>;
-  getAudioClips: () => TimelineClip[];
+  getClips: () => readonly TimelineClip[];
   removeNarration: (id: string) => void;
   pause: () => void;
 };
@@ -126,7 +126,7 @@ export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTim
         const id = newClipId();
         setPlaying(false);
         dispatch({ type: "edit", update: current => [...current, {
-          ...source, id, duration: length, sourceDuration: length, sourceStart: 0, playbackRate: 1, track: lane,
+          ...source, id, sourceId: source.id, duration: length, sourceDuration: length, sourceStart: 0, playbackRate: 1, track: lane,
           start: Math.max(0, ...current.filter(item => item.track === lane).map(clipEnd)),
         }] });
         if (imported) setImports(current => [...current, source]);
@@ -156,7 +156,7 @@ export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTim
     if (!signal || signal.aborted) return;
     const url = URL.createObjectURL(blob);
     urls.current.add(url);
-    if (!append({ id: newClipId(), url, name, kind }, true)) {
+    if (!append({ id: newClipId(), url, name, kind, origin: "local_file" }, true)) {
       URL.revokeObjectURL(url);
       urls.current.delete(url);
       return;
@@ -176,10 +176,10 @@ export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTim
           const url = URL.createObjectURL(segment.blob);
           created.push(url);
           urls.current.add(url);
-          const source = { id: newClipId(), kind: "audio" as const, name: segment.name, url };
+          const source: TimelineSource = { id: newClipId(), kind: "audio", origin: "narration", name: segment.name, url };
           const length = await readDuration(source, signal);
           narration.push({
-            ...source, narrationId: segment.id, track: 2, start: 0, sourceStart: 0, sourceDuration: length,
+            ...source, sourceId: source.id, narrationId: segment.id, track: 2, start: 0, sourceStart: 0, sourceDuration: length,
             duration: length / segment.playbackRate, playbackRate: segment.playbackRate,
           });
         }
@@ -202,7 +202,7 @@ export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTim
 
   useImperativeHandle(ref, () => ({
     add: append, addBlob, setNarration,
-    getAudioClips: () => clips.filter((clip) => clip.kind === "audio"),
+    getClips: () => clips,
     removeNarration: (id) => {
       if (lockedTracks.current.includes(2) && clips.some((clip) => clip.narrationId === id)) {
         throw new Error("配音音轨已锁定，请先解锁。");
