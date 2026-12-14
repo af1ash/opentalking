@@ -4,10 +4,11 @@ import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import yaml
 from dotenv import dotenv_values
-from pydantic import Field, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from opentalking.core.model_paths import local_audio_model_root, model_root
@@ -418,6 +419,10 @@ class Settings(BaseSettings):
     streaming_test_auth_bypass: bool = False
     streaming_snapshot_ttl_sec: int = 3600
     exports_dir: str = "./data/exports"
+    livetalk_base_url: str = "http://127.0.0.1:18000"
+    livetalk_api_token: SecretStr = SecretStr("")
+    livetalk_tts_model: str = "indextts2_5"
+    livetalk_avatar_ids: dict[str, UUID] = Field(default_factory=dict)
     scene_assets_dir: str = "./data/scene-assets"
     scene_asset_max_bytes: int = 200 * 1024 * 1024
     export_max_bytes: int = 1024 * 1024 * 1024

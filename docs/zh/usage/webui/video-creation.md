@@ -6,6 +6,11 @@
 
 ## 离线视频制作
 
+离线视频制作的口播音色、音频生成和口型视频生成使用 LiveTalk。OpenTalking 服务端默认连接 `http://127.0.0.1:18000`，可通过 `OPENTALKING_LIVETALK_BASE_URL` 指定地址。如 LiveTalk 开启接口鉴权，在服务端设置 `OPENTALKING_LIVETALK_API_TOKEN`。形象按 ID 或唯一同名匹配，名称不同时可用 `OPENTALKING_LIVETALK_AVATAR_IDS` 指定 OpenTalking 形象 ID 到 LiveTalk UUID 的映射。
+
+LiveTalk 口型视频支持 MuseTalk 和 LatentSync，并保存到 OpenTalking 资产库。以本地音频生成视频时，LiveTalk 服务需包含 `POST /digital-human/api/audio/upload`。参考视频、QuickTalk 双人对话和 RTMPS 发布沿用 OpenTalking 的对应接口。
+
+
 打开顶部的「离线视频制作」，选择数字人形象。点击「形象动作素材」中的动作名称，片段会依次追加到目标视频轨。也可以导入本地动作视频。
 
 在「音频制作」中输入口播文本并选择音色，点击「生成口播并加入音轨」。音频会追加到独立音轨。点击「播放时间线」可同时预览动作和口播，拖动播放头可定位，拖动片段可调整它与口播的对齐位置。动作视频的原声默认静音。

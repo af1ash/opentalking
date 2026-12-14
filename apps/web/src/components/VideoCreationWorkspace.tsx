@@ -29,6 +29,7 @@ import {
   type VideoCreationRTMPSJob,
   type VoiceCatalogItem,
 } from "../lib/api";
+import { createLiveTalkVideo, getLiveTalkVoices, LIVETALK_VIDEO_MODELS, synthesizeLiveTalkAudio, type LiveTalkModel, type LiveTalkVoice } from "../lib/livetalk";
 import type { VoiceCloneApplication } from "../lib/voiceCloneApply";
 import { modelLabel } from "../lib/modelLabels";
 import {
@@ -523,6 +524,10 @@ export function VideoCreationWorkspace({
   const [cloneOpen, setCloneOpen] = useState(false);
   const [duoCloneTargetRole, setDuoCloneTargetRole] = useState<DuoDialogRole | null>(null);
   const [ttsPreviewing, setTtsPreviewing] = useState(false);
+  const [liveTalkVoices, setLiveTalkVoices] = useState<LiveTalkVoice[]>([]);
+  const [liveTalkVoiceId, setLiveTalkVoiceId] = useState("");
+  const [liveTalkVoiceError, setLiveTalkVoiceError] = useState("");
+  const [liveTalkModel, setLiveTalkModel] = useState<LiveTalkModel>("musetalk");
   const [indexttsConfig, setIndexttsConfig] = useState<IndexTTSConfig>(() => freshIndexTTSConfig());
   const [indexttsEmotionAudioFile, setIndexttsEmotionAudioFile] = useState<File | null>(null);
   const [activeIndexTTSPresetLabel, setActiveIndexTTSPresetLabel] = useState<string | null>(null);
@@ -556,6 +561,10 @@ export function VideoCreationWorkspace({
   const duoDialogAvailable = !videoCreationState.duoDisabled && !isReferenceVideoMode && effectiveModel === "quicktalk" && selectedAvatar?.person_mode === "double" && Boolean(selectedAvatar?.duo_dialog);
   const duoDialogSelected = duoDialogAvailable && audioSource === "duo_dialog";
   const timelineSpeechVisible = timelineMode && !isReferenceVideoMode && audioSource === "tts_text";
+  // The existing reference, two-face QuickTalk and RTMPS paths use OpenTalking-specific APIs.
+  const useLiveTalk = timelineMode && !isReferenceVideoMode && !duoDialogSelected && !publishRtmps;
+  const liveTalkVoice = liveTalkVoices.find((voice) => voice.id === liveTalkVoiceId) ?? liveTalkVoices[0];
+  const selectedLiveTalkVoiceId = liveTalkVoice?.id ?? "";
   const showIndexTTSControls = !isReferenceVideoMode && audioSource !== "upload" && audioSource !== "duo_dialog" && INDEXTTS_PROVIDER_SET.has(ttsProvider);
   const effectiveIndexTTSConfig = useMemo(
     () => showIndexTTSControls ? buildIndexTTSQualityConfig(indexTTSRequestConfig(indexttsConfig)) : undefined,
@@ -837,6 +846,22 @@ export function VideoCreationWorkspace({
       [role]: normalizedSpeakerForProvider(provider, voiceCatalog, current[role]?.voice),
     }));
   }, [voiceCatalog]);
+
+  useEffect(() => {
+    if (!timelineMode) return;
+    let cancelled = false;
+    getLiveTalkVoices().then((voices) => {
+      if (!cancelled) setLiveTalkVoices(voices);
+    }).catch((error) => {
+      if (!cancelled) setLiveTalkVoiceError(error instanceof Error ? error.message : "无法加载 LiveTalk 音色。");
+    });
+    return () => { cancelled = true; };
+  }, [timelineMode]);
+
+  const synthesizeTimelineSpeech = useCallback((previewText: string) => {
+    if (!selectedLiveTalkVoiceId) throw new Error(liveTalkVoiceError || "请先选择 LiveTalk 音色。");
+    return synthesizeLiveTalkAudio(previewText, selectedLiveTalkVoiceId);
+  }, [selectedLiveTalkVoiceId, liveTalkVoiceError]);
 
   const synthesizeSpeech = useCallback((previewText: string) => {
     const voice = ttsProvider === "edge" ? edgeVoice : ttsProvider === "sambert" || ttsProvider === "openai_compatible" ? "" : qwenVoice;
@@ -1132,6 +1157,38 @@ export function VideoCreationWorkspace({
     }
   }, [audioFile, audioSource, compositionConfig, createAndMaybePublish, duoDialogAvailable, duoDialogGapMs, duoDialogLines, duoDialogSpeakers, edgeVoice, effectiveIndexTTSConfig, effectiveModel, fasterliveportraitConfig, hlsEndpoint, hlsToken, indexttsConfig.emotion_mode, indexttsEmotionAudioFile, isReferenceVideoMode, models, onExportCreated, onNotify, publishRtmps, qwenModel, qwenVoice, referenceDurationSec, selectedAvatar, showIndexTTSEmotionStrength, showIndexTTSControls, text, title, ttsProvider]);
 
+  async function handleLiveTalkGenerate() {
+    if (!selectedAvatar || generating) return;
+    const script = text.trim();
+    if (audioSource === "upload" && !audioFile) {
+      onNotify?.("请先上传音频文件。", "info");
+      return;
+    }
+    if (audioSource !== "upload" && (!script || script.length > VIDEO_CREATION_SCRIPT_MAX_CHARS || !selectedLiveTalkVoiceId)) {
+      onNotify?.(liveTalkVoiceError || `请选择 LiveTalk 音色并输入 1–${VIDEO_CREATION_SCRIPT_MAX_CHARS} 字的配音文案。`, "info");
+      return;
+    }
+    setGenerating(true);
+    setResult(null);
+    setVideoJobStatus(null);
+    setRtmpsJobStatus(null);
+    setHlsPreviewActive(false);
+    try {
+      const item = await createLiveTalkVideo({
+        avatarId: selectedAvatar.id, avatarName: selectedAvatar.name, title, model: liveTalkModel,
+        audio: audioSource === "upload" && audioFile ? { file: audioFile } : { text: script, voiceId: selectedLiveTalkVoiceId },
+      });
+      setResult(item);
+      onExportCreated?.(item);
+      onNotify?.(`视频已保存到资产库：${item.title}`, "success");
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : "请检查 LiveTalk 服务状态。";
+      onNotify?.(`视频生成失败：${detail}`, "error");
+    } finally {
+      setGenerating(false);
+    }
+  }
+
   const compositionControls = (
     <div data-testid="video-creation-composition-controls" className="mt-3 space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
             <div>
@@ -1318,11 +1375,18 @@ export function VideoCreationWorkspace({
     <div className="grid gap-4 lg:grid-cols-2">
       <label className="block text-sm font-medium text-slate-700">
         生成模型
-        <select value={isReferenceVideoMode ? "flashtalk" : effectiveModel} onChange={(event) => setModel(event.target.value)} disabled={isReferenceVideoMode || videoCreationState.modelLocked} className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm disabled:bg-slate-100">
-          {videoCreationModelOptions.map((item) => (
-            <option key={item} value={item} disabled={!videoCreationState.modelLocked && item !== "latentsync" && !models.includes(item)}>{modelLabel(item)}{videoCreationState.modelLocked || item === "latentsync" || models.includes(item) ? "" : "（不可用）"}</option>
-          ))}
-        </select>
+        {useLiveTalk ? (
+          <select value={liveTalkModel} onChange={(event) => setLiveTalkModel(event.target.value as LiveTalkModel)} disabled={generating}
+            className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
+            {LIVETALK_VIDEO_MODELS.map((item) => <option key={item} value={item}>{modelLabel(item)}</option>)}
+          </select>
+        ) : (
+          <select value={isReferenceVideoMode ? "flashtalk" : effectiveModel} onChange={(event) => setModel(event.target.value)} disabled={isReferenceVideoMode || videoCreationState.modelLocked} className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm disabled:bg-slate-100">
+            {videoCreationModelOptions.map((item) => (
+              <option key={item} value={item} disabled={!videoCreationState.modelLocked && item !== "latentsync" && !models.includes(item)}>{modelLabel(item)}{videoCreationState.modelLocked || item === "latentsync" || models.includes(item) ? "" : "（不可用）"}</option>
+            ))}
+          </select>
+        )}
       </label>
       <label className="block text-sm font-medium text-slate-700">
         标题
@@ -1383,7 +1447,7 @@ export function VideoCreationWorkspace({
       ) : null}
     </section>
 
-    {!isReferenceVideoMode && effectiveModel === "fasterliveportrait" ? (
+    {!useLiveTalk && !isReferenceVideoMode && effectiveModel === "fasterliveportrait" ? (
       <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3">
         <div className="flex items-center justify-between gap-3">
           <p className="text-sm font-semibold text-slate-800">FasterLivePortrait 参数</p>
@@ -1453,7 +1517,7 @@ export function VideoCreationWorkspace({
       </div>
     ) : null}
 
-    {effectiveModel === "latentsync" && <p className="mt-3 rounded-lg border border-cyan-200 bg-cyan-50 p-3 text-xs text-cyan-800">LatentSync 使用服务端独立 Python 环境执行离线口型同步，需要形象包含参考视频。首次使用请配置 LATENTSYNC 路径；不支持实时推流。</p>}
+    {!useLiveTalk && effectiveModel === "latentsync" && <p className="mt-3 rounded-lg border border-cyan-200 bg-cyan-50 p-3 text-xs text-cyan-800">LatentSync 使用服务端独立 Python 环境执行离线口型同步，需要形象包含参考视频。首次使用请配置 LATENTSYNC 路径；不支持实时推流。</p>}
   </>);
 
   const generationStatus = (<>
@@ -1949,6 +2013,19 @@ export function VideoCreationWorkspace({
     ) : null}
   </>);
 
+  const liveTalkVoicePicker = (
+    <label className="block text-sm font-medium text-slate-700">
+      LiveTalk 音色
+      <select aria-label="LiveTalk 音色" value={selectedLiveTalkVoiceId} onChange={(event) => setLiveTalkVoiceId(event.target.value)}
+        disabled={!liveTalkVoices.length} className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
+        {!liveTalkVoices.length && <option value="">暂无可用音色</option>}
+        {liveTalkVoices.map((voice) => <option key={voice.id} value={voice.id}>{voice.name}</option>)}
+      </select>
+      {liveTalkVoice?.description && <span className="mt-1 block text-xs text-slate-500">{liveTalkVoice.description}</span>}
+      {liveTalkVoiceError && <span role="alert" className="mt-1 block text-xs text-red-700">{liveTalkVoiceError}</span>}
+    </label>
+  );
+
   if (timelineMode) {
     const featuredAvatars = avatars.slice(0, 3);
     if (selectedAvatar && !featuredAvatars.includes(selectedAvatar)) featuredAvatars[2] = selectedAvatar;
@@ -1975,8 +2052,10 @@ export function VideoCreationWorkspace({
         </select>}
         audioPanel={<>
           <TimelineAudioPanel visible={timelineSpeechVisible} initialText={text} maxLength={VIDEO_CREATION_SCRIPT_MAX_CHARS}
-            voiceLabel={selectedVoiceLabel || "默认音色"} voiceProvider={providerLabel(ttsProvider)}
-            settings={<>{speechSettings}{audioSourcePicker}</>} onTextChange={setText} synthesize={synthesizeSpeech} timeline={timeline} />
+            voiceLabel={useLiveTalk ? liveTalkVoice?.name ?? "LiveTalk 音色" : selectedVoiceLabel || "默认音色"}
+            voiceProvider={useLiveTalk ? "LiveTalk" : providerLabel(ttsProvider)}
+            settings={<>{useLiveTalk ? liveTalkVoicePicker : speechSettings}{audioSourcePicker}</>}
+            onTextChange={setText} synthesize={useLiveTalk ? synthesizeTimelineSpeech : synthesizeSpeech} timeline={timeline} />
           {!timelineSpeechVisible && <section className="timeline-studio-card timeline-audio-panel" aria-label="音频生成">
             <header className="timeline-card-heading"><h2><span className="timeline-heading-icon" aria-hidden="true">▥</span>音频生成</h2></header>
             <div className="timeline-panel-content space-y-3">
@@ -2031,7 +2110,8 @@ export function VideoCreationWorkspace({
           {isReferenceVideoMode && referenceDuration}
           <details className="timeline-settings mt-4"><summary>画面构图</summary>{compositionControls}</details>
           {generationStatus}
-          <button type="button" className="timeline-primary mt-4" disabled={generating || !selectedAvatar || !availableVideoModels.length} onClick={() => void handleGenerate()}>{generating ? "生成中…" : "生成并保存"}</button>
+          <button type="button" className="timeline-primary mt-4" disabled={generating || !selectedAvatar || (!useLiveTalk && !availableVideoModels.length)}
+            onClick={() => void (useLiveTalk ? handleLiveTalkGenerate() : handleGenerate())}>{generating ? "生成中…" : "生成并保存"}</button>
           {renderedVideo && <button type="button" className="timeline-button ml-2" onClick={() => { timeline.current?.add(renderedVideo); videoSettings.current?.close(); }}>加入时间线</button>}
         </div>
       </dialog>

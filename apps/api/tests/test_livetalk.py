@@ -1,0 +1,115 @@
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+
+import httpx
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
+
+from apps.api.routes import exports, livetalk
+
+VOICE_ID = "00000000-0000-0000-0000-000000000001"
+AUDIO_ID = "00000000-0000-0000-0000-000000000002"
+AVATAR_ID = "00000000-0000-0000-0000-000000000003"
+VIDEO_ID = "00000000-0000-0000-0000-000000000004"
+ROUTE = "/offline-video/livetalk"
+
+
+def _api(monkeypatch, tmp_path, handler):
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(livetalk.httpx, "AsyncClient", lambda **kwargs: real_client(
+        **kwargs, transport=httpx.MockTransport(handler),
+    ))
+    app = FastAPI()
+    app.state.settings = SimpleNamespace(
+        livetalk_base_url="http://livetalk.test",
+        livetalk_api_token=SecretStr("test-token"),
+        livetalk_tts_model="indextts2_5",
+        livetalk_avatar_ids={},
+        exports_dir=str(tmp_path),
+        video_creation_audio_max_bytes=4096,
+        export_max_bytes=4096,
+    )
+    app.include_router(livetalk.router)
+    app.include_router(exports.router)
+    return TestClient(app)
+
+
+def test_voice_list_and_audio_use_livetalk_contract(monkeypatch, tmp_path):
+    seen = []
+
+    def upstream(req):
+        assert req.headers["authorization"] == "Token test-token"
+        route = req.url.path
+        seen.append(route)
+        if route.endswith("/voice/retrieve"):
+            assert req.method == "GET"
+            assert req.url.params["material_type"] == "timbre"
+            return httpx.Response(200, json={"status": "success", "data": {"voices": [{"id": VOICE_ID, "name": "主播"}]}})
+        if route.endswith("/audio/create"):
+            assert req.method == "POST"
+            assert json.loads(req.content) == {"voice_id": VOICE_ID, "message": "测试", "model_name": "indextts2_5"}
+            return httpx.Response(200, json={"id": AUDIO_ID, "audio_file": "/media/audio.wav"})
+        assert route.endswith("/audio/stream")
+        assert req.url.params["audio_id"] == AUDIO_ID
+        return httpx.Response(200, content=b"test-wav", headers={"content-type": "video/mp4"})
+
+    with _api(monkeypatch, tmp_path, upstream) as api:
+        assert api.get(f"{ROUTE}/voices").json()["items"][0]["id"] == VOICE_ID
+        audio = api.post(f"{ROUTE}/audio", json={"text": " 测试 ", "voice_id": VOICE_ID})
+        assert audio.headers["content-type"] == "audio/wav"
+        assert audio.content == b"test-wav"
+    assert seen == [f"/digital-human/api/{path}" for path in ("voice/retrieve", "audio/create", "audio/stream")]
+
+
+def test_video_uses_livetalk_audio_id_and_saves_local_export(monkeypatch, tmp_path):
+    seen = []
+
+    def upstream(req):
+        route = req.url.path.removeprefix("/digital-human/api/")
+        seen.append(route)
+        if route == "avatar/retrieve":
+            return httpx.Response(200, json={"status": "success", "data": {"avatars": [{"id": AVATAR_ID, "name": "主播"}]}})
+        if route == "audio/create":
+            return httpx.Response(200, json={"id": AUDIO_ID, "audio_file": "/media/audio.wav"})
+        if route == "audio/upload":
+            assert b'name="audio_file"; filename="source.wav"' in req.content
+            return httpx.Response(200, json={"status": "success", "data": {"id": AUDIO_ID, "audio_file": "/media/audio.wav"}})
+        if route == "video/create":
+            assert json.loads(req.content) == {
+                "avatar_id": AVATAR_ID, "audio_id": AUDIO_ID, "model_name": "musetalk", "vformat": "mp4",
+            }
+            return httpx.Response(200, json={"status": "success", "data": {"id": VIDEO_ID, "video_file": "/media/video.mp4", "duration": 3}})
+        assert route == "video/stream"
+        assert req.url.params["video_id"] == VIDEO_ID
+        return httpx.Response(200, content=b"test-mp4", headers={"content-type": "video/mp4"})
+
+    with _api(monkeypatch, tmp_path, upstream) as api:
+        form = {"avatar_id": "local-avatar", "avatar_name": "主播", "title": "样片"}
+        generated = api.post(f"{ROUTE}/video", data={**form, "text": "测试", "voice_id": VOICE_ID})
+        assert generated.status_code == 200, generated.text
+        item = generated.json()
+        assert item["avatar_id"] == "local-avatar"
+        assert item["duration_sec"] == 3
+        assert item["kind"] == "video_creation"
+        assert api.get(item["download_url"]).content == b"test-mp4"
+
+        uploaded = api.post(f"{ROUTE}/video", data=form, files={"audio_file": ("source.wav", b"test-wav", "audio/wav")})
+        assert uploaded.status_code == 200, uploaded.text
+
+    assert seen == [
+        "avatar/retrieve", "audio/create", "video/create", "video/stream",
+        "avatar/retrieve", "audio/upload", "video/create", "video/stream",
+    ]
+
+
+def test_livetalk_error_envelope_is_not_treated_as_success(monkeypatch, tmp_path):
+    def upstream(_req):
+        return httpx.Response(200, json={"status": "full", "message": "queue full"})
+
+    with _api(monkeypatch, tmp_path, upstream) as api:
+        response = api.post(f"{ROUTE}/audio", json={"text": "测试", "voice_id": VOICE_ID})
+        assert response.status_code == 502
+        assert "queue full" in response.json()["detail"]
