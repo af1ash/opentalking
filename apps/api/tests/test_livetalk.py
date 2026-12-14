@@ -113,3 +113,28 @@ def test_livetalk_error_envelope_is_not_treated_as_success(monkeypatch, tmp_path
         response = api.post(f"{ROUTE}/audio", json={"text": "测试", "voice_id": VOICE_ID})
         assert response.status_code == 502
         assert "queue full" in response.json()["detail"]
+
+
+def test_voice_sample_reads_the_existing_file_without_synthesizing(monkeypatch, tmp_path):
+    seen = []
+
+    def upstream(req):
+        seen.append((req.method, req.url.path))
+        if req.url.path.endswith("/voice/retrieve"):
+            return httpx.Response(200, json={"status": "success", "data": {"voices": [
+                {"id": VOICE_ID, "name": "有样本", "wav_file": "/media/voice.mp3"},
+                {"id": AUDIO_ID, "name": "无样本", "wav_file": None},
+            ]}})
+        assert req.url.path == "/digital-human/api/voice/stream"
+        assert req.url.params["voice_id"] == VOICE_ID
+        return httpx.Response(200, content=b"original-sample", headers={"content-type": "audio/mpeg"})
+
+    with _api(monkeypatch, tmp_path, upstream) as api:
+        voices = api.get(f"{ROUTE}/voices").json()["items"]
+        assert voices[1]["sample_url"] is None
+        sample = api.get(voices[0]["sample_url"])
+        assert sample.status_code == 200
+        assert sample.headers["content-type"] == "audio/mpeg"
+        assert sample.content == b"original-sample"
+
+    assert seen == [("GET", "/digital-human/api/voice/retrieve"), ("GET", "/digital-human/api/voice/stream")]

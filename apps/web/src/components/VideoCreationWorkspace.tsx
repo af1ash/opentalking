@@ -2054,12 +2054,13 @@ export function VideoCreationWorkspace({
           <TimelineAudioPanel visible={timelineSpeechVisible} initialText={text} maxLength={VIDEO_CREATION_SCRIPT_MAX_CHARS}
             voiceLabel={useLiveTalk ? liveTalkVoice?.name ?? "LiveTalk 音色" : selectedVoiceLabel || "默认音色"}
             voiceProvider={useLiveTalk ? "LiveTalk" : providerLabel(ttsProvider)}
-            settings={<>{useLiveTalk ? liveTalkVoicePicker : speechSettings}{audioSourcePicker}</>}
+            voiceSampleUrl={useLiveTalk && liveTalkVoice?.sample_url ? buildApiUrl(liveTalkVoice.sample_url) : undefined}
+            settings={useLiveTalk ? liveTalkVoicePicker : speechSettings}
             onTextChange={setText} synthesize={useLiveTalk ? synthesizeTimelineSpeech : synthesizeSpeech} timeline={timeline} />
           {!timelineSpeechVisible && <section className="timeline-studio-card timeline-audio-panel" aria-label="音频生成">
             <header className="timeline-card-heading"><h2><span className="timeline-heading-icon" aria-hidden="true">▥</span>音频生成</h2></header>
             <div className="timeline-panel-content space-y-3">
-              {isReferenceVideoMode ? <p className="text-sm text-slate-600">参考视频使用模型的内置驱动音频。可在生成设置中切换回离线口播。</p> : <>{audioSourcePicker}{audioEditor}</>}
+              {isReferenceVideoMode ? <p className="text-sm text-slate-600">参考视频使用模型的内置驱动音频。可在生成设置中切换回离线口播。</p> : audioEditor}
             </div>
           </section>}
         </>}

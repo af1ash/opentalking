@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ApiError } from "../lib/api";
 import { newClipId } from "../lib/timelineEditing";
-import { DEFAULT_TTS_PREVIEW_TEXT } from "../lib/ttsPreview";
 import type { NarrationAudio, TimelineEditor } from "./VideoTimeline";
 
 type Block = { id: string; text: string; rate: number };
@@ -11,6 +10,7 @@ type Props = {
   maxLength: number;
   voiceLabel: string;
   voiceProvider: string;
+  voiceSampleUrl?: string;
   settings: ReactNode;
   onTextChange: (text: string) => void;
   synthesize: (text: string) => Promise<Blob>;
@@ -25,7 +25,7 @@ function newBlock(text = ""): Block {
 }
 
 export function TimelineAudioPanel({
-  visible, initialText, maxLength, voiceLabel, voiceProvider, settings, onTextChange, synthesize, timeline,
+  visible, initialText, maxLength, voiceLabel, voiceProvider, voiceSampleUrl, settings, onTextChange, synthesize, timeline,
 }: Props) {
   const [blocks, setBlocks] = useState(() => [newBlock(initialText)]);
   const [selectedId, setSelectedId] = useState(blocks[0].id);
@@ -34,12 +34,14 @@ export function TimelineAudioPanel({
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [busy, setBusy] = useState("");
   const [playing, setPlaying] = useState("");
+  const [voicePlaying, setVoicePlaying] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const mounted = useRef(false);
   const focusId = useRef<string | null>(null);
   const generated = useRef(new Map<string, { text: string; synthesize: Props["synthesize"]; blob: Blob }>());
   const audio = useRef<HTMLAudioElement>(null);
+  const voiceAudio = useRef<HTMLAudioElement>(null);
   const url = useRef<string | null>(null);
 
   useEffect(() => {
@@ -51,8 +53,17 @@ export function TimelineAudioPanel({
   }, []);
 
   useEffect(() => {
-    if (!visible) audio.current?.pause();
+    if (!visible) {
+      audio.current?.pause();
+      voiceAudio.current?.pause();
+    }
   }, [visible]);
+
+  useEffect(() => {
+    const player = voiceAudio.current;
+    setVoicePlaying(false);
+    return () => player?.pause();
+  }, [voiceSampleUrl]);
 
   function update(next: Block[]) {
     setBlocks(next);
@@ -95,6 +106,7 @@ export function TimelineAudioPanel({
   async function run(action: string, work: () => Promise<void>) {
     if (busy) return;
     audio.current?.pause();
+    voiceAudio.current?.pause();
     setBusy(action);
     setNotice("");
     setError("");
@@ -106,6 +118,23 @@ export function TimelineAudioPanel({
     } finally {
       if (mounted.current) setBusy("");
     }
+  }
+
+  function toggleVoiceSample() {
+    const player = voiceAudio.current;
+    if (busy || !voiceSampleUrl || !player) return;
+    if (!player.paused) {
+      player.pause();
+      return;
+    }
+    audio.current?.pause();
+    timeline.current?.pause();
+    setError("");
+    void player.play().catch((reason: Error) => {
+      if (reason.name !== "AbortError" && mounted.current && voiceAudio.current === player) {
+        setError("无法播放当前音色的试听文件。");
+      }
+    });
   }
 
   function preview(id: string, text: string, rate: number) {
@@ -163,8 +192,9 @@ export function TimelineAudioPanel({
           <strong title={voiceLabel}>{voiceLabel}</strong>
           <span>{voiceProvider}</span>
         </div>
-        <button type="button" className="timeline-button" aria-label={playing === "voice" ? "停止音色试听" : "试听当前音色"}
-          disabled={Boolean(busy)} onClick={() => preview("voice", DEFAULT_TTS_PREVIEW_TEXT, 1)}>{playing === "voice" ? "Ⅱ" : "▶"}</button>
+        <button type="button" className="timeline-button" aria-label={voicePlaying ? "停止音色试听" : "试听当前音色"}
+          title={voiceSampleUrl ? "播放音色样本" : "当前音色没有试听文件"}
+          disabled={Boolean(busy) || !voiceSampleUrl} onClick={toggleVoiceSample}>{voicePlaying ? "Ⅱ" : "▶"}</button>
         <button type="button" className="timeline-button" aria-expanded={voiceOpen}
           onClick={() => setVoiceOpen(!voiceOpen)}>切换音色 <span aria-hidden="true">{voiceOpen ? "▴" : "▾"}</span></button>
       </div>
@@ -226,6 +256,8 @@ export function TimelineAudioPanel({
       <button type="button" className="timeline-primary w-full" disabled={Boolean(busy) || blocks.every((block) => !block.text.trim())}
         onClick={() => generate(blocks, "all")}>{busy === "all" ? "正在生成全部配音…" : busy ? "正在处理音频…" : "全部生成音频"}</button>
     </footer>
+    {voiceSampleUrl && <audio key={voiceSampleUrl} ref={voiceAudio} src={voiceSampleUrl} preload="none"
+      onPlay={() => setVoicePlaying(true)} onEnded={() => setVoicePlaying(false)} onPause={() => setVoicePlaying(false)} />}
     <audio ref={audio} onEnded={() => setPlaying("")} onPause={() => setPlaying("")} />
   </section>;
 }

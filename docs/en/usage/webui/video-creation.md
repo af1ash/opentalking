@@ -6,7 +6,7 @@ Video Creation generates a downloadable narrated digital-human video. It differs
 
 Offline Video Production uses LiveTalk for narration voices, speech generation, and lip-sync video. The OpenTalking API defaults to `http://127.0.0.1:18000`. Set `OPENTALKING_LIVETALK_BASE_URL` for a different address and set `OPENTALKING_LIVETALK_API_TOKEN` on the API server when LiveTalk requires authentication. Avatars match by ID or unique name. Set `OPENTALKING_LIVETALK_AVATAR_IDS` to map OpenTalking avatar IDs to LiveTalk UUIDs when their names differ.
 
-LiveTalk generates lip-sync video with MuseTalk or LatentSync and saves the result in the OpenTalking asset library. Rendering from an uploaded file requires `POST /digital-human/api/audio/upload` on the LiveTalk server. Reference generation, QuickTalk two-speaker dialogue, and RTMPS publishing continue to use their OpenTalking APIs.
+LiveTalk generates lip-sync video with MuseTalk or LatentSync and saves the result in the OpenTalking asset library. Rendering from an uploaded file requires `POST /digital-human/api/audio/upload` on the LiveTalk server. Reference generation, QuickTalk two-speaker dialogue, and RTMPS publishing continue to use their OpenTalking APIs. The voice play button reads the existing sample from LiveTalk’s `GET /digital-human/api/voice/stream` endpoint. Text-card preview and generation use the speech synthesis endpoint.
 
 
 Open the Offline Video Production workspace (“离线视频制作”) and select an avatar. Click action names in the avatar’s library to append them to the selected video track in sequence. You can also import a local action video.

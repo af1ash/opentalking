@@ -118,9 +118,26 @@ async def list_voices(request: Request):
     if not isinstance(voices, list):
         raise HTTPException(status_code=502, detail="LiveTalk 未返回音色列表。")
     return {"items": [
-        {"id": voice["id"], "name": voice["name"], "description": voice.get("description")}
+        {
+            "id": voice["id"],
+            "name": voice["name"],
+            "description": voice.get("description"),
+            "sample_url": f"/offline-video/livetalk/voices/{voice['id']}/sample" if voice.get("wav_file") else None,
+        }
         for voice in voices
     ]}
+
+
+@router.get("/voices/{voice_id}/sample")
+async def play_voice_sample(voice_id: UUID, request: Request):
+    settings = request.app.state.settings
+    async with _client(settings) as client:
+        async with client.stream("GET", "voice/stream", params={"voice_id": str(voice_id)}) as upstream:
+            if upstream.status_code == 404:
+                raise HTTPException(status_code=404, detail="该音色的试听文件不可用。")
+            sample = b"".join([chunk async for chunk in _media_chunks(upstream, settings.video_creation_audio_max_bytes)])
+            content_type = upstream.headers.get("content-type", "").split(";", 1)[0]
+    return Response(sample, media_type=content_type if content_type.startswith("audio/") else "audio/wav")
 
 
 @router.post("/audio")

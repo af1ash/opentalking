@@ -2,7 +2,7 @@ import { apiGet, apiPostBlob, apiPostForm, type ExportVideoItem } from "./api";
 
 const route = "/offline-video/livetalk";
 
-export type LiveTalkVoice = { id: string; name: string; description?: string | null };
+export type LiveTalkVoice = { id: string; name: string; description?: string | null; sample_url: string | null };
 export type LiveTalkModel = "musetalk" | "latentsync";
 export const LIVETALK_VIDEO_MODELS: LiveTalkModel[] = ["musetalk", "latentsync"];
 
