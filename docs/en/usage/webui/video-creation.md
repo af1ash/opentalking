@@ -113,7 +113,7 @@ Read the page error first, then inspect API logs. If generation succeeded but pl
 
 ## Offline Video Production workspace
 
-The workspace fits the visible browser area. On narrow or short screens, use the panel buttons to switch between Video Preview, Audio Generation, Video Assets, and Timeline. Scroll within the panels to reach overflow content.
+The workspace fits the visible browser area. On wide screens, the timeline occupies the lower half of the workspace and its tracks adjust to the available height. On narrow or short screens, use the panel buttons to switch between Video Preview, Audio Generation, Video Assets, and Timeline. Scroll within the panels to reach overflow content.
 
 The new **离线视频制作** (Offline Video Production) tab keeps the original Video Creation workspace available. Use the Avatar tab in the Video Assets panel to select an avatar and add actions. LiveTalk supplies the avatar and action catalogs. Local imports remain in the current page and are not uploaded.
 

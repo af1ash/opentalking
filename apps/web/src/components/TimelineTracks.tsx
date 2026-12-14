@@ -26,6 +26,8 @@ type Props = {
 };
 const button = "timeline-button";
 const trackNames = ["人物动作", "视频 2", "配音音频"];
+const timelineRulerAndScrollbarHeight = 56;
+const minTrackRowHeight = 44;
 
 export function formatTimelineTime(value: number) {
   const seconds = Math.floor(value + 1e-6);
@@ -57,24 +59,29 @@ export function TimelineTracks({
 }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
-  const [viewportWidth, setViewportWidth] = useState(0);
+  const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
   const viewport = useRef<HTMLDivElement>(null);
   const [snapping, setSnapping] = useState(true);
   const [edgeMode, setEdgeMode] = useState<"trim" | "stretch">("trim");
   const [dragging, setDragging] = useState(false);
+  const dragRowHeight = useRef(minTrackRowHeight);
   const editor = useRef<TimelineState>(null);
   const resizeSide = useRef<"left" | "right" | null>(null);
   useEffect(() => { editor.current?.setTime(time); }, [time]);
   useEffect(() => {
     const element = viewport.current;
     if (!element) return;
-    const observer = new ResizeObserver(([entry]) => setViewportWidth(entry.contentRect.width));
+    const observer = new ResizeObserver(([{ contentRect: { width, height } }]) => setViewportSize({ width, height }));
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
   const selected = clips.find((clip) => clip.id === selectedId);
   const duration = Math.max(0, ...clips.map(clipEnd));
   const tracks = showSecondVideo || clips.some((clip) => clip.track === 1) ? [2, 0, 1] : [2, 0];
+  const rowHeight = dragging
+    ? dragRowHeight.current
+    : Math.max(minTrackRowHeight, Math.floor((viewportSize.height - timelineRulerAndScrollbarHeight) / tracks.length));
+  const editorHeight = Math.max(viewportSize.height, timelineRulerAndScrollbarHeight + rowHeight * tracks.length);
   const selectionLocked = Boolean(selected && locked.includes(selected.track));
   const splitTarget = selected ?? clips.find((clip) => !locked.includes(clip.track) && time > clip.start && time < clipEnd(clip));
   const canSplit = splitTarget && !locked.includes(splitTarget.track) && time - splitTarget.start >= FRAME - 1e-8 && clipEnd(splitTarget) - time >= FRAME - 1e-8;
@@ -96,6 +103,8 @@ export function TimelineTracks({
     setSelectedId(null);
   }
   function begin(side: "left" | "right" | null, id: string) {
+    // Selecting a clip opens the inspector. Keep the row positions stable during the drag.
+    dragRowHeight.current = rowHeight;
     onEditStart(); setSelectedId(id); setDragging(true); resizeSide.current = side;
   }
   function update(rows: ComponentProps<typeof Timeline>["editorData"]) {
@@ -136,7 +145,7 @@ export function TimelineTracks({
 
   const scale = 2;
   const visibleSeconds = Math.max(18, duration);
-  const scaleWidth = Math.max(42, (viewportWidth - 20) * scale / visibleSeconds * zoom);
+  const scaleWidth = Math.max(42, (viewportSize.width - 20) * scale / visibleSeconds * zoom);
 
   return <section className="timeline-studio-card timeline-track-panel" onKeyDown={keyDown} aria-label="时间线">
     <header className="timeline-track-header">
@@ -162,17 +171,17 @@ export function TimelineTracks({
     <div className="opentalking-timeline" tabIndex={0} aria-label="可编辑多轨时间线">
       <div className="timeline-track-labels">
         <div className="timeline-ruler-label">30 fps</div>
-        {tracks.map((track) => <div className="timeline-track-label" key={track}>
+        {tracks.map((track) => <div className="timeline-track-label" key={track} style={{ height: rowHeight }}>
           <span aria-hidden="true" className={track === 2 ? "text-emerald-700" : "text-cyan-700"}>{track === 2 ? "▥" : "▣"}</span>
           <span>{trackNames[track]}</span>
           <button type="button" className={button} aria-pressed={locked.includes(track)} title={locked.includes(track) ? "解锁轨道" : "锁定轨道"} aria-label={(locked.includes(track) ? "解锁" : "锁定") + trackNames[track]} disabled={dragging} onClick={() => onToggleLock(track)}>{locked.includes(track) ? "解锁" : "锁定"}</button>
         </div>)}
       </div>
       <div ref={viewport} className="min-w-0 flex-1">
-        <Timeline ref={editor} style={{ width: "100%", height: 56 + 66 * tracks.length, minWidth: 0 }}
+        <Timeline ref={editor} style={{ width: "100%", height: editorHeight, minWidth: 0 }}
           editorData={tracks.map(track => ({ id: String(track), actions: clips.filter(clip => clip.track === track).map(clip => ({ id: clip.id, start: clip.start, end: clipEnd(clip), effectId: clip.kind, selected: clip.id === selectedId, movable: !locked.includes(track), flexible: !locked.includes(track) })) }))}
           effects={{ video: { id: "video", name: "视频" }, audio: { id: "audio", name: "音频" } }}
-          rowHeight={66} scale={scale} scaleWidth={scaleWidth} scaleSplitCount={60}
+          rowHeight={rowHeight} scale={scale} scaleWidth={scaleWidth} scaleSplitCount={60}
           minScaleCount={Math.ceil((visibleSeconds + scale) / scale)} startLeft={10} gridSnap={snapping} dragLine={snapping} autoScroll
           onActionMoveStart={({ action }) => begin(null, action.id)}
           onActionResizeStart={({ action, dir }) => begin(dir, action.id)}
