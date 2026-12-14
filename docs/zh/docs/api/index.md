@@ -41,6 +41,8 @@ multipart 上传（`multipart/form-data`）。
 
 ## 离线视频时间线
 
+形象和动作列表提供 `poster_url`。形象封面由 LiveTalk 的 `GET /digital-human/api/avatar/poster` 提供，动作封面来自 `GET /digital-human/api/framesequence/poster`。两者均返回静态 JPEG，动作记录的 `duration` 为秒数。
+
 `POST /offline-video/livetalk/video` 接收 multipart 表单中的 WAV 文件 `audio_file`、时间线 JSON 字符串 `timeline` 和可选的动作脚本数组字符串 `vscript`。OpenTalking 将两个文本字段独立转发给 LiveTalk 的 `POST /digital-human/api/video/create`。LiveTalk 分别保存这两个字段，继续使用 `vscript` 编排动作。
 
 时间线对象包含 `version: 1`、`time_unit: "seconds"`、编辑帧率 `fps: 30`、总时长 `duration` 和有序片段数组 `clips`。
@@ -95,6 +97,8 @@ multipart 上传（`multipart/form-data`）。
 | `DELETE` | `/voices/{entry_id}` | TTS 与音色 |
 | `GET` | `/voice-uploads/{token}` | TTS 与音色 |
 | `POST` | `/offline-video/livetalk/video` | 离线视频时间线 |
+| `GET` | `/offline-video/livetalk/avatars/{avatar_id}/poster` | 离线视频时间线 |
+| `GET` | `/offline-video/livetalk/actions/{action_id}/poster` | 离线视频时间线 |
 
 ## 典型请求顺序
 

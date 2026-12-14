@@ -198,7 +198,7 @@ export function TimelineTracks({
             const clip = clips.find(item => item.id === action.id);
             return clip ? <div className={`timeline-clip timeline-clip-${clip.kind}`} title={`${clip.name} · ${clip.duration.toFixed(2)}s · ${clip.playbackRate.toFixed(2)}×`}>
               <div className="timeline-clip-name">{clip.name}</div>
-              <ClipArtwork clip={clip} poster={posters[clip.url]} peaks={waveforms[clip.url]} />
+              <ClipArtwork clip={clip} poster={clip.posterUrl ?? posters[clip.url]} peaks={waveforms[clip.url]} />
             </div> : null;
           }}
         />

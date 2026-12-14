@@ -1,22 +1,32 @@
 import { apiGet, apiPostForm, apiPostResponse, buildApiUrl, type ExportVideoItem } from "./api";
-import type { NarrationSourceMetadata, TimelineSource } from "./timelineEditing";
+import { FRAME, type NarrationSourceMetadata, type TimelineSource } from "./timelineEditing";
 
 const route = "/offline-video/livetalk";
 
 export type LiveTalkVoice = { id: string; name: string; description?: string | null; sample_url: string | null };
-export type LiveTalkAvatar = { id: string; name: string; width: number | null; height: number | null; preview_url: string | null };
-export type LiveTalkAction = TimelineSource & { origin: "livetalk_action"; duration?: number | null };
+export type LiveTalkAvatar = { id: string; name: string; width: number | null; height: number | null; poster_url: string | null };
+export type LiveTalkAction = TimelineSource & { origin: "livetalk_action" };
+type LiveTalkActionItem = Pick<TimelineSource, "id" | "name" | "kind" | "url"> & {
+  duration?: number | null;
+  poster_url?: string;
+};
 export type LiveTalkModel = "musetalk" | "latentsync";
 export const LIVETALK_VIDEO_MODELS: LiveTalkModel[] = ["musetalk", "latentsync"];
 
 export async function getLiveTalkAvatars(signal: AbortSignal): Promise<LiveTalkAvatar[]> {
   const { items } = await apiGet<{ items: LiveTalkAvatar[] }>(`${route}/avatars`, { signal });
-  return items.map((item) => ({ ...item, preview_url: item.preview_url ? buildApiUrl(item.preview_url) : null }));
+  return items.map((item) => ({ ...item, poster_url: item.poster_url ? buildApiUrl(item.poster_url) : null }));
 }
 
 export async function getLiveTalkActions(avatarId: string, signal: AbortSignal): Promise<LiveTalkAction[]> {
-  const { items } = await apiGet<{ items: Omit<LiveTalkAction, "origin">[] }>(`${route}/avatars/${encodeURIComponent(avatarId)}/actions`, { signal });
-  return items.map((item) => ({ ...item, origin: "livetalk_action", url: buildApiUrl(item.url) }));
+  const { items } = await apiGet<{ items: LiveTalkActionItem[] }>(`${route}/avatars/${encodeURIComponent(avatarId)}/actions`, { signal });
+  return items.map(({ duration, poster_url, ...item }) => ({
+    ...item,
+    origin: "livetalk_action",
+    url: buildApiUrl(item.url),
+    posterUrl: poster_url ? buildApiUrl(poster_url) : undefined,
+    sourceDuration: typeof duration === "number" && Number.isFinite(duration) && duration >= FRAME ? duration : undefined,
+  }));
 }
 
 export async function getLiveTalkVoices(): Promise<LiveTalkVoice[]> {

@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { getLiveTalkActions, type LiveTalkAction } from "../lib/livetalk";
 import { formatTimelineTime } from "./TimelineTracks";
-import type { TimelineSource } from "../lib/timelineEditing";
+import { FRAME, type TimelineSource } from "../lib/timelineEditing";
+import { MediaPoster } from "./MediaPoster";
 
 type Props = {
   avatarId: string;
@@ -15,6 +16,7 @@ export function AvatarActionLibrary({ avatarId, avatarName, onAdd, onImport }: P
   const [loading, setLoading] = useState(Boolean(avatarId));
   const [error, setError] = useState("");
   const [durations, setDurations] = useState<Record<string, number>>({});
+  const [playingId, setPlayingId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!avatarId) return;
@@ -49,19 +51,39 @@ export function AvatarActionLibrary({ avatarId, avatarName, onAdd, onImport }: P
     {!loading && !error && !actions.length && <p className="rounded-lg border border-dashed border-slate-200 bg-slate-50 p-3 text-xs text-slate-500">{avatarId ? "当前形象还没有动作素材，可导入本地视频。" : "请先选择形象。"}</p>}
     <div className="timeline-action-grid">
       {actions.map(source => {
-        const duration = durations[source.id] ?? source.duration;
+        const duration = source.sourceDuration ?? durations[source.id];
+        const playing = playingId === source.id;
         return <article key={source.id} className="timeline-action-card">
           <div className="timeline-action-media">
-            <video src={source.url} controls muted playsInline preload="metadata" aria-label={source.name}
-              onLoadedMetadata={(event) => {
-                const duration = event.currentTarget.duration;
-                if (Number.isFinite(duration)) setDurations((current) => ({ ...current, [source.id]: duration }));
-              }} />
-            {duration != null && <span className="timeline-action-duration pointer-events-none">{formatTimelineTime(duration)}</span>}
+            {playing
+              ? <video src={source.url} poster={source.posterUrl} controls autoPlay muted playsInline aria-label={source.name}
+                  onEnded={() => setPlayingId(null)}
+                  onError={() => {
+                    setPlayingId(null);
+                    setError(`无法播放「${source.name}」的预览。`);
+                  }}
+                  onLoadedMetadata={(event) => {
+                    const measured = event.currentTarget.duration;
+                    if (Number.isFinite(measured) && measured >= FRAME) {
+                      setDurations((current) => ({ ...current, [source.id]: measured }));
+                    }
+                  }} />
+              : <button type="button" className="timeline-action-cover" aria-label={`预览 ${source.name}`} onClick={() => {
+                  setError("");
+                  setPlayingId(source.id);
+                }}>
+                  <MediaPoster url={source.posterUrl} className="h-full w-full" />
+                  <span className="timeline-action-play" aria-hidden="true">▶</span>
+                  {duration != null && <span className="timeline-action-duration">{formatTimelineTime(duration)}</span>}
+                </button>}
           </div>
           <div className="timeline-action-label">
             <span className="truncate" title={source.name}>{source.name}</span>
-            <button type="button" className="timeline-button" aria-label={`添加 ${source.name} 到时间线`} onClick={() => onAdd(source)}>＋</button>
+            <div className="flex shrink-0 gap-1">
+              {playing && <button type="button" className="timeline-button" aria-label={`关闭 ${source.name} 的预览`} onClick={() => setPlayingId(null)}>×</button>}
+              <button type="button" className="timeline-button" aria-label={`添加 ${source.name} 到时间线`}
+                onClick={() => onAdd({ ...source, sourceDuration: duration })}>＋</button>
+            </div>
           </div>
         </article>;
       })}

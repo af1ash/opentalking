@@ -1,5 +1,6 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useReducer, useRef, useState, type ReactNode } from "react";
 import { TimelineTracks, formatTimelineTime } from "./TimelineTracks";
+import { MediaPoster } from "./MediaPoster";
 import { FRAME, clipEnd, emptyHistory, newClipId, replaceNarration, sourceTime, timelineReducer, type NarrationClip, type TimelineClip, type TimelineSource } from "../lib/timelineEditing";
 import type { LiveTalkAudio } from "../lib/livetalk";
 
@@ -16,7 +17,7 @@ export type TimelineEditor = {
 
 type Props = {
   avatarId: string;
-  avatarPreviewUrl?: string;
+  avatarPosterUrl?: string | null;
   audioPanel: ReactNode;
   assetPanel: ReactNode;
   generationAction: ReactNode;
@@ -27,7 +28,9 @@ type Props = {
   avatarLayer?: { leftPct: number; topPct: number; widthPct: number; heightPct: number };
 };
 
-function readDuration(source: TimelineSource, signal: AbortSignal): Promise<number> {
+async function readDuration(source: TimelineSource, signal: AbortSignal): Promise<number> {
+  const duration = source.sourceDuration;
+  if (duration != null && Number.isFinite(duration) && duration >= FRAME) return duration;
   return new Promise((resolve, reject) => {
     const media = document.createElement(source.kind);
     const abort = () => finish("读取已取消");
@@ -78,7 +81,7 @@ async function readWaveform(blob: Blob) {
 }
 
 export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTimeline({
-  avatarId, avatarPreviewUrl, previewClassName, backgroundColor, backgroundUrl, avatarLayer,
+  avatarId, avatarPosterUrl, previewClassName, backgroundColor, backgroundUrl, avatarLayer,
   audioPanel, assetPanel, generationAction, previewControls,
 }, ref) {
   const [history, dispatch] = useReducer(timelineReducer, emptyHistory);
@@ -329,19 +332,22 @@ export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTim
         <div ref={canvas} className="timeline-preview-stage">
           <div className={`timeline-preview-canvas relative overflow-hidden ${previewClassName}`} style={{ backgroundColor }}>
             {backgroundUrl && <img src={backgroundUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />}
-            {!active && (avatarPreviewUrl
-              ? <video key={avatarPreviewUrl} src={avatarPreviewUrl} aria-label="形象预览" muted playsInline preload="metadata" className="absolute object-contain" style={layer} />
-              : <div className="absolute inset-0 grid place-items-center text-sm text-slate-400">{avatarId ? "当前形象没有预览视频" : "选择数字人形象后预览"}</div>)}
+            {!active && (avatarId
+              ? <div className="absolute" style={layer}><MediaPoster url={avatarPosterUrl} className="h-full w-full" /></div>
+              : <div className="absolute inset-0 grid place-items-center text-sm text-slate-400">选择数字人形象后预览</div>)}
             {clips.map(clip => {
-              const props = { src: clip.url, preload: "auto", ref: (node: HTMLMediaElement | null) => {
+              if (clip.kind === "video" && clip.id !== active?.id) return null;
+              const props = { src: clip.url, ref: (node: HTMLMediaElement | null) => {
                 if (node) media.current.set(clip.id, node);
                 else media.current.delete(clip.id);
               } };
-              return clip.kind === "audio" ? <audio key={clip.id} {...props} ref={(node) => {
+              return clip.kind === "audio" ? <audio key={clip.id} {...props} preload="auto" ref={(node) => {
                 if (node) node.volume = volume;
                 props.ref(node);
-              }} /> : <video key={clip.id} {...props} muted playsInline hidden={clip.id !== active?.id}
-                onLoadedData={(event) => capturePoster(event.currentTarget, clip.url)} className="absolute object-contain" style={layer} />;
+              }} /> : <video key={clip.id} {...props} poster={clip.posterUrl}
+                preload={playing || clip.origin === "local_file" || sourceTime(clip, previewTime) > 0.001 ? "auto" : "none"}
+                muted playsInline onLoadedData={(event) => { if (!clip.posterUrl) capturePoster(event.currentTarget, clip.url); }}
+                className="absolute object-contain" style={layer} />;
             })}
           </div>
         </div>

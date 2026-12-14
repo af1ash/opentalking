@@ -183,6 +183,12 @@ def test_avatar_catalog_actions_and_media_use_the_same_livetalk_ids(monkeypatch,
         if endpoint == "avatar/stream":
             assert req.url.params["avatar_id"] == AVATAR_ID
             return httpx.Response(200, content=b"preview", headers={"Content-Type": "video/mp4"})
+        if endpoint in ("avatar/poster", "framesequence/poster"):
+            expected = {"avatar_id": AVATAR_ID} if endpoint == "avatar/poster" else {"framesequence_id": action_id}
+            assert dict(req.url.params) == expected
+            return httpx.Response(200, content=b"poster", headers={
+                "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=300",
+            })
         assert endpoint == "framesequence/stream"
         assert req.url.params["framesequence_id"] == action_id
         assert req.headers["Range"] == "bytes=0-2"
@@ -194,13 +200,20 @@ def test_avatar_catalog_actions_and_media_use_the_same_livetalk_ids(monkeypatch,
         avatar, = api.get(f"{ROUTE}/avatars").json()["items"]
         assert avatar["id"] == AVATAR_ID
         assert [avatar["width"], avatar["height"]] == [720, 1280]
-        assert api.get(avatar["preview_url"]).content == b"preview"
 
         action, = api.get(f"{ROUTE}/avatars/{avatar['id']}/actions").json()["items"]
         assert (action["id"], action["kind"], action["duration"]) == (action_id, "video", 3.5)
+        for item in (avatar, action):
+            poster = api.get(item["poster_url"])
+            assert poster.content == b"poster"
+            assert poster.headers["content-type"] == "image/jpeg"
+            assert poster.headers["cache-control"] == "private, max-age=300"
+        assert seen == ["avatar/retrieve", "framesequence/retrieve", "avatar/poster", "framesequence/poster"]
+
+        assert api.get(avatar["preview_url"]).content == b"preview"
         response = api.get(action["url"], headers={"Range": "bytes=0-2"})
         assert response.status_code == 206
         assert response.headers["content-range"] == "bytes 0-2/15"
         assert response.content == b"act"
 
-    assert seen == ["avatar/retrieve", "avatar/stream", "framesequence/retrieve", "framesequence/stream"]
+    assert seen[-2:] == ["avatar/stream", "framesequence/stream"]

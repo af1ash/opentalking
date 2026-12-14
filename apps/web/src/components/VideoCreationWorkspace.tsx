@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { AvatarActionLibrary } from "./AvatarActionLibrary";
+import { MediaPoster } from "./MediaPoster";
 import { VideoTimeline, type TimelineEditor } from "./VideoTimeline";
 import { TimelineAudioPanel } from "./TimelineAudioPanel";
 import { BailianVoiceClone } from "./BailianVoiceClone";
@@ -2065,7 +2066,7 @@ export function VideoCreationWorkspace({
     } : undefined;
 
     return <>
-      <VideoTimeline avatarId={liveTalkAvatar?.id ?? ""} avatarPreviewUrl={liveTalkAvatar?.preview_url ?? undefined} ref={timeline}
+      <VideoTimeline avatarId={liveTalkAvatar?.id ?? ""} avatarPosterUrl={liveTalkAvatar?.poster_url} ref={timeline}
         backgroundUrl={selectedVideoBackground?.kind === "image" ? sceneBackgroundUrl(selectedVideoBackground) : undefined}
         previewClassName={selectedVideoOutputSize.previewClassName}
         backgroundColor={selectedScene?.background_color}
@@ -2118,9 +2119,7 @@ export function VideoCreationWorkspace({
               <div className="timeline-avatar-grid">
                 {currentAvatars.map((avatar) => <button type="button" key={avatar.id} className="timeline-avatar"
                   aria-pressed={avatar.id === liveTalkAvatar?.id} onClick={() => setLiveTalkAvatarId(avatar.id)}>
-                  {avatar.preview_url
-                    ? <video src={avatar.preview_url} muted playsInline preload="metadata" aria-hidden="true" />
-                    : <span aria-hidden="true" className="timeline-avatar-placeholder" />}
+                  <MediaPoster url={avatar.poster_url} />
                   <span className="block truncate">{avatar.name ?? avatar.id}</span>
                   {avatar.id === liveTalkAvatar?.id && <span className="timeline-avatar-check" aria-hidden="true">✓</span>}
                 </button>)}

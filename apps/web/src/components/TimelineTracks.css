@@ -340,13 +340,39 @@ body:has(.timeline-app-shell) {
 
 .timeline-avatar:hover { background-color: #f8fafc; }
 .timeline-avatar[aria-pressed="true"] { border-color: #06b6d4; background: #ecfeff; }
-.timeline-avatar video, .timeline-avatar-placeholder { display: block; width: 100%; aspect-ratio: 1; border-radius: 5px; background: #e2e8f0; object-fit: cover; }
+.timeline-media-poster {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  place-items: center;
+  overflow: hidden;
+  background: #e2e8f0;
+  color: #64748b;
+  font-size: .75rem;
+}
+.timeline-media-poster img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.timeline-avatar .timeline-media-poster { width: 100%; aspect-ratio: 1; border-radius: 5px; }
 .timeline-avatar-check { position: absolute; right: 5px; top: 5px; width: 16px; border-radius: 50%; background: #0e7490; color: white; font-size: .65rem; }
 
 .timeline-action-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .timeline-action-card { min-width: 0; }
-.timeline-action-media { position: relative; overflow: hidden; border-radius: 6px; background: #e2e8f0; }
-.timeline-action-media video { width: 100%; display: block; aspect-ratio: 16 / 9; object-fit: cover; }
+.timeline-action-media { position: relative; overflow: hidden; aspect-ratio: 16 / 9; border-radius: 6px; background: #e2e8f0; }
+.timeline-action-media video, .timeline-action-cover { display: block; width: 100%; height: 100%; }
+.timeline-action-media video { object-fit: contain; }
+.timeline-action-cover { position: relative; cursor: pointer; }
+.timeline-action-play {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  width: 30px;
+  height: 30px;
+  margin: auto;
+  place-items: center;
+  border-radius: 50%;
+  background: rgb(15 23 42 / 75%);
+  color: white;
+  font-size: .75rem;
+}
 .timeline-action-duration { position: absolute; bottom: 4px; right: 4px; background: rgb(15 23 42 / 75%); color: white; padding: 1px 4px; border-radius: 4px; font-size: .65rem; }
 .timeline-action-label { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-top: 3px; font-size: .75rem; }
 .timeline-rendered-asset { justify-content: space-between; flex-wrap: wrap; margin-top: 12px; padding: 8px; }

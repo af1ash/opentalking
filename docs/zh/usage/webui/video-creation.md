@@ -131,7 +131,7 @@ LiveTalk 口型视频支持 MuseTalk 和 LatentSync，并保存到 OpenTalking �
 
 重叠时，视频 2 覆盖视频 1。视频原声静音，音频轨道独立播放。更换形象会清空当前时间线和已选素材。点击「生成与保存」会把当前编辑快照作为 [`timeline`](../../docs/api/index.md#离线视频时间线) 随混合音频发送给 LiveTalk。输出仍是根据音轨生成的口型视频。媒体格式需要浏览器支持。
 
-动作素材接口：形象目录来自 LiveTalk 的 `GET /digital-human/api/avatar/retrieve`，动作目录来自 `GET /digital-human/api/framesequence/retrieve?avatar_id=<UUID>&isstatic=false`。预览和入轨视频由 OpenTalking 转发 LiveTalk 的媒体流。
+形象和动作目录分别来自 LiveTalk 的 `GET /digital-human/api/avatar/retrieve` 和 `GET /digital-human/api/framesequence/retrieve?avatar_id=<UUID>&isstatic=false`。卡片先显示静态封面，点击动作封面才请求播放视频。添加动作时优先复用列表里的时长，缺少时长才读取视频元数据。封面和视频均由 OpenTalking 转发。
 
 时间线交互参考本地 omniclip 的片段拖动、源素材裁剪与切割模型，适配为 React 组件；上游 MIT 许可保存在 `apps/web/third_party/omniclip.LICENSE`。
 

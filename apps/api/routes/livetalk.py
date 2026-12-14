@@ -119,7 +119,7 @@ async def _retrieve_avatars(client: httpx.AsyncClient) -> list[dict]:
     return avatars
 
 
-async def _proxy_video(request: Request, path: str, params: dict[str, str]) -> StreamingResponse | Response:
+async def _proxy_media(request: Request, path: str, params: dict[str, str]) -> StreamingResponse | Response:
     stack = AsyncExitStack()
     try:
         client = await stack.enter_async_context(_client(request.app.state.settings))
@@ -129,7 +129,7 @@ async def _proxy_video(request: Request, path: str, params: dict[str, str]) -> S
         upstream = await stack.enter_async_context(client.stream("GET", path, params=params, headers=headers))
         forwarded = {
             name: upstream.headers[name]
-            for name in ("content-type", "content-length", "content-range", "accept-ranges")
+            for name in ("content-type", "content-length", "content-range", "accept-ranges", "cache-control")
             if name in upstream.headers
         }
         if upstream.status_code == 416:
@@ -167,6 +167,7 @@ async def list_avatars(request: Request):
             "width": avatar.get("width"),
             "height": avatar.get("height"),
             "preview_url": f"{ROUTE}/avatars/{avatar['id']}/preview" if avatar.get("video_file") else None,
+            "poster_url": f"{ROUTE}/avatars/{avatar['id']}/poster" if avatar.get("video_file") else None,
         }
         for avatar in avatars
     ]}
@@ -174,7 +175,12 @@ async def list_avatars(request: Request):
 
 @router.get("/avatars/{avatar_id}/preview", response_model=None)
 async def preview_avatar(avatar_id: UUID, request: Request):
-    return await _proxy_video(request, "avatar/stream", {"avatar_id": str(avatar_id)})
+    return await _proxy_media(request, "avatar/stream", {"avatar_id": str(avatar_id)})
+
+
+@router.get("/avatars/{avatar_id}/poster", response_model=None)
+async def avatar_poster(avatar_id: UUID, request: Request):
+    return await _proxy_media(request, "avatar/poster", {"avatar_id": str(avatar_id)})
 
 
 @router.get("/avatars/{avatar_id}/actions")
@@ -188,6 +194,7 @@ async def list_actions(avatar_id: UUID, request: Request):
         {
             "id": action["id"], "name": action["name"], "kind": "video", "duration": action.get("duration"),
             "url": f"{ROUTE}/actions/{action['id']}/media",
+            "poster_url": f"{ROUTE}/actions/{action['id']}/poster",
         }
         for action in actions if str(action.get("avatar_id")) == str(avatar_id)
     ]}
@@ -195,7 +202,12 @@ async def list_actions(avatar_id: UUID, request: Request):
 
 @router.get("/actions/{action_id}/media", response_model=None)
 async def get_action_media(action_id: UUID, request: Request):
-    return await _proxy_video(request, "framesequence/stream", {"framesequence_id": str(action_id)})
+    return await _proxy_media(request, "framesequence/stream", {"framesequence_id": str(action_id)})
+
+
+@router.get("/actions/{action_id}/poster", response_model=None)
+async def action_poster(action_id: UUID, request: Request):
+    return await _proxy_media(request, "framesequence/poster", {"framesequence_id": str(action_id)})
 
 
 @router.get("/voices")

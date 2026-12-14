@@ -125,7 +125,7 @@ Click the ruler or an empty lane to seek, then select a clip and click Split or 
 
 Undo/redo records each drag as one edit. Arrow keys move the selected clip by one frame at 30 fps; Shift+Arrow moves it by one second. Delete removes it. Ctrl/⌘ Z undoes and Ctrl/⌘ Shift Z redoes. You can also edit the selected clip's start time numerically. Video 2 covers Video 1 during overlaps. Video source audio is muted, and the audio track plays independently. Switching avatars clears the sequence and selected assets. **Generate and Save** sends the current timeline snapshot as [`timeline`](../../docs/api/index.md#offline-video-timeline) alongside the mixed audio. The output remains a lip-sync video driven by the audio track. Media formats must be supported by the browser.
 
-Avatars come from LiveTalk's `GET /digital-human/api/avatar/retrieve`. Actions come from `GET /digital-human/api/framesequence/retrieve?avatar_id=<UUID>&isstatic=false`. OpenTalking proxies the video streams for previews and timeline clips.
+Avatars come from LiveTalk's `GET /digital-human/api/avatar/retrieve`. Actions come from `GET /digital-human/api/framesequence/retrieve?avatar_id=<UUID>&isstatic=false`. Cards display still images and load action video on demand when clicked. Adding an action uses its catalog duration when available and reads video metadata if needed. OpenTalking proxies the images and videos.
 
 Timeline interactions adapt omniclip’s drag, source-trim, and split model to React. The upstream MIT license is retained at `apps/web/third_party/omniclip.LICENSE`.
 

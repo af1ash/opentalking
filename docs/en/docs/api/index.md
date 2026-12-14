@@ -42,6 +42,8 @@ Identifier formats:
 
 ## Offline video timeline
 
+Avatar and action catalogs include `poster_url`. LiveTalk serves static JPEGs from `GET /digital-human/api/avatar/poster` and `GET /digital-human/api/framesequence/poster`. Action records report `duration` in seconds.
+
 `POST /offline-video/livetalk/video` accepts a multipart form with the WAV file as `audio_file`, the timeline JSON string as `timeline`, and an optional motion-script array string as `vscript`. OpenTalking forwards the two text fields separately to LiveTalk's `POST /digital-human/api/video/create`. LiveTalk stores both fields and uses `vscript` to sequence motions.
 
 The timeline object contains `version: 1`, `time_unit: "seconds"`, the editing frame rate `fps: 30`, the total `duration`, and the ordered `clips` array.
@@ -96,6 +98,8 @@ When uploading the mix, `message` contains the original narration text joined wi
 | `DELETE` | `/voices/{entry_id}` | TTS and Voices |
 | `GET` | `/voice-uploads/{token}` | TTS and Voices |
 | `POST` | `/offline-video/livetalk/video` | Offline video timeline |
+| `GET` | `/offline-video/livetalk/avatars/{avatar_id}/poster` | Offline video timeline |
+| `GET` | `/offline-video/livetalk/actions/{action_id}/poster` | Offline video timeline |
 
 ## Typical request sequence
 
