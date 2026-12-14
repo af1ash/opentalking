@@ -75,7 +75,7 @@ test("splitting a trimmed, stretched clip keeps source playback continuous", () 
   assert.equal(splitClip(clip, 100, "bad"), null);
 });
 
-test("vscript preserves track placement and the shared source of edited clips", () => {
+test("timeline JSON preserves track placement and the shared source of edited clips", () => {
   const edited = stretchClip(trimClip(clip, "left", 2), "right", 2);
   const [left, right] = splitClip(edited, 9, "right")!;
   const audio: NarrationClip = {
@@ -83,9 +83,9 @@ test("vscript preserves track placement and the shared source of edited clips", 
     url: "blob:voice", origin: "narration", narrationId: "line-1",
     track: 2, start: 0, duration: 3, sourceStart: 0, sourceDuration: 3,
   };
-  const vscript = serializeTimeline([left, moveClip(right, 12, 1), audio]);
-  assert.ok(!vscript.includes("blob:"));
-  assert.deepEqual(JSON.parse(vscript), {
+  const timeline = serializeTimeline([left, moveClip(right, 12, 1), audio]);
+  assert.ok(!timeline.includes("blob:"));
+  assert.deepEqual(JSON.parse(timeline), {
     version: 1, time_unit: "seconds", fps: 30, duration: 14,
     clips: [
       {

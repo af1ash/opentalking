@@ -244,6 +244,7 @@ async def generate_video(
     title: str = Form(""),
     model: str = Form("musetalk"),
     vscript: str = Form(""),
+    timeline: str = Form(""),
     audio_file: UploadFile | None = File(None),
 ):
     settings = request.app.state.settings
@@ -266,6 +267,8 @@ async def generate_video(
         }
         if vscript:
             video_request["vscript"] = vscript
+        if timeline:
+            video_request["timeline"] = timeline
         video = _payload(await client.post("video/create", json=video_request))
         video_id = _media_id(video, "video_file")
 

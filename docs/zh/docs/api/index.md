@@ -41,7 +41,7 @@ multipart 上传（`multipart/form-data`）。
 
 ## 离线视频时间线
 
-`POST /offline-video/livetalk/video` 接收 multipart 表单中的 WAV 文件 `audio_file` 和 JSON 字符串 `vscript`。OpenTalking 把 `vscript` 转发给 LiveTalk 的 `POST /digital-human/api/video/create`。LiveTalk 将原字符串存入视频记录。
+`POST /offline-video/livetalk/video` 接收 multipart 表单中的 WAV 文件 `audio_file`、时间线 JSON 字符串 `timeline` 和可选的动作脚本数组字符串 `vscript`。OpenTalking 将两个文本字段独立转发给 LiveTalk 的 `POST /digital-human/api/video/create`。LiveTalk 分别保存这两个字段，继续使用 `vscript` 编排动作。
 
 时间线对象包含 `version: 1`、`time_unit: "seconds"`、编辑帧率 `fps: 30`、总时长 `duration` 和有序片段数组 `clips`。
 

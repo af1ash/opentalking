@@ -1195,10 +1195,10 @@ export function VideoCreationWorkspace({
     setHlsPreviewActive(false);
     setHlsPlayerState("idle");
     try {
-      const vscript = serializeTimeline(clips);
+      const timelineJson = serializeTimeline(clips);
       const audioFile = await renderTimelineAudio(audioClips);
       const item = await createLiveTalkVideo({
-        avatarId: liveTalkAvatar.id, avatarName: liveTalkAvatar.name, title, model: liveTalkModel, audioFile, vscript,
+        avatarId: liveTalkAvatar.id, avatarName: liveTalkAvatar.name, title, model: liveTalkModel, audioFile, timeline: timelineJson,
       });
       setResult(item);
       onExportCreated?.(item);

@@ -42,7 +42,7 @@ Identifier formats:
 
 ## Offline video timeline
 
-`POST /offline-video/livetalk/video` accepts the WAV file as `audio_file` and the timeline JSON string as `vscript` in a multipart form. OpenTalking forwards `vscript` to LiveTalk's `POST /digital-human/api/video/create`. LiveTalk stores the original string on the video record.
+`POST /offline-video/livetalk/video` accepts a multipart form with the WAV file as `audio_file`, the timeline JSON string as `timeline`, and an optional motion-script array string as `vscript`. OpenTalking forwards the two text fields separately to LiveTalk's `POST /digital-human/api/video/create`. LiveTalk stores both fields and uses `vscript` to sequence motions.
 
 The timeline object contains `version: 1`, `time_unit: "seconds"`, the editing frame rate `fps: 30`, the total `duration`, and the ordered `clips` array.
 
