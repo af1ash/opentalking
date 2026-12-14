@@ -38,9 +38,14 @@ export const clipEnd = (clip: TimelineClip) => clip.start + clip.duration;
 export const sourceTime = (clip: TimelineClip, timelineTime: number) =>
   clip.sourceStart + clamp(timelineTime - clip.start, 0, clip.duration) * clip.playbackRate;
 
-export function serializeTimeline(clips: readonly TimelineClip[]): string {
+export function serializeTimeline(
+  clips: readonly TimelineClip[],
+  { width, height, aspectRatio }: { width: number; height: number; aspectRatio: string },
+): string {
   return JSON.stringify({
     version: 1,
+    resolution: { width, height },
+    aspect_ratio: aspectRatio,
     time_unit: "seconds",
     fps: TIMELINE_FPS,
     duration: clips.reduce((end, clip) => Math.max(end, clipEnd(clip)), 0),

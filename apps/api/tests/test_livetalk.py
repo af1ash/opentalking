@@ -72,7 +72,8 @@ def test_video_uses_livetalk_audio_id_and_saves_local_export(monkeypatch, tmp_pa
     seen = []
     vscript = json.dumps([{"id": "action-1", "startTime": 0, "duration": 3}])
     timeline = json.dumps({
-        "version": 1, "time_unit": "seconds", "fps": 30, "duration": 3,
+        "version": 1, "resolution": {"width": 720, "height": 1280}, "aspect_ratio": "9:16",
+        "time_unit": "seconds", "fps": 30, "duration": 3,
         "clips": [{
             "id": "clip-1", "kind": "audio", "track": 2, "start": 0, "duration": 3,
             "source_start": 1, "source_end": 2.5, "playback_rate": 0.5,

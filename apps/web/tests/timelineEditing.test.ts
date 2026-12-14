@@ -84,10 +84,13 @@ test("timeline JSON preserves track placement and the shared source of edited cl
     track: 2, start: 0, duration: 3, sourceStart: 0, sourceDuration: 3,
     audioMetadata: { audio_id: "audio-id", voice_id: "voice-id", model_name: "indextts2_5", mime_type: "audio/wav" },
   };
-  const timeline = serializeTimeline([left, moveClip(right, 12, 1), audio]);
+  const timeline = serializeTimeline([left, moveClip(right, 12, 1), audio], {
+    width: 720, height: 1280, aspectRatio: "9:16",
+  });
   assert.ok(!timeline.includes("blob:"));
   assert.deepEqual(JSON.parse(timeline), {
-    version: 1, time_unit: "seconds", fps: 30, duration: 14,
+    version: 1, resolution: { width: 720, height: 1280 }, aspect_ratio: "9:16",
+    time_unit: "seconds", fps: 30, duration: 14,
     clips: [
       {
         id: "clip", kind: "video", track: 0, start: 7, duration: 2,

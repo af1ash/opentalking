@@ -1195,7 +1195,11 @@ export function VideoCreationWorkspace({
     setHlsPreviewActive(false);
     setHlsPlayerState("idle");
     try {
-      const timelineJson = serializeTimeline(clips);
+      const timelineJson = serializeTimeline(clips, {
+        width: selectedVideoOutputSize.width,
+        height: selectedVideoOutputSize.height,
+        aspectRatio: videoOutputAspect,
+      });
       const audioFile = await renderTimelineAudio(audioClips);
       const item = await createLiveTalkVideo({
         avatarId: liveTalkAvatar.id, avatarName: liveTalkAvatar.name, title, model: liveTalkModel, audioFile, timeline: timelineJson,
