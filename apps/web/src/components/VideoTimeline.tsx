@@ -1,7 +1,7 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useReducer, useRef, useState, type ReactNode } from "react";
 import { buildApiUrl } from "../lib/api";
 import { TimelineTracks, formatTimelineTime } from "./TimelineTracks";
-import { FRAME, clipEnd, emptyHistory, newClipId, replaceNarration, sourceTime, timelineReducer, type NarrationClip, type TimelineSource } from "../lib/timelineEditing";
+import { FRAME, clipEnd, emptyHistory, newClipId, replaceNarration, sourceTime, timelineReducer, type NarrationClip, type TimelineClip, type TimelineSource } from "../lib/timelineEditing";
 
 export type NarrationAudio = { id: string; name: string; blob: Blob; playbackRate: number };
 
@@ -9,6 +9,7 @@ export type TimelineEditor = {
   add: (source: TimelineSource) => void;
   addBlob: (blob: Blob, name: string, kind: TimelineSource["kind"]) => void;
   setNarration: (segments: NarrationAudio[]) => Promise<void>;
+  getAudioClips: () => TimelineClip[];
   removeNarration: (id: string) => void;
   pause: () => void;
 };
@@ -19,8 +20,7 @@ type Props = {
   assetPanel: ReactNode;
   projectTitle: ReactNode;
   generationAction: ReactNode;
-  aspectControl: ReactNode;
-  outputSizeLabel: string;
+  previewControls: ReactNode;
   previewClassName: string;
   backgroundColor?: string;
   backgroundUrl?: string;
@@ -72,8 +72,8 @@ async function readWaveform(blob: Blob) {
 }
 
 export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTimeline({
-  avatarId, previewClassName, backgroundColor, backgroundUrl, avatarLayer, outputSizeLabel,
-  audioPanel, assetPanel, projectTitle, generationAction, aspectControl,
+  avatarId, previewClassName, backgroundColor, backgroundUrl, avatarLayer,
+  audioPanel, assetPanel, projectTitle, generationAction, previewControls,
 }, ref) {
   const [history, dispatch] = useReducer(timelineReducer, emptyHistory);
   const clips = history.present;
@@ -202,6 +202,7 @@ export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTim
 
   useImperativeHandle(ref, () => ({
     add: append, addBlob, setNarration,
+    getAudioClips: () => clips.filter((clip) => clip.kind === "audio"),
     removeNarration: (id) => {
       if (lockedTracks.current.includes(2) && clips.some((clip) => clip.narrationId === id)) {
         throw new Error("配音音轨已锁定，请先解锁。");
@@ -316,8 +317,7 @@ export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTim
         <header className="timeline-card-heading">
           <h2><span className="timeline-heading-icon" aria-hidden="true">▣</span>视频预览</h2>
           <div className="flex items-center gap-2">
-            <span className="hidden text-xs tabular-nums text-slate-500 sm:inline">{outputSizeLabel}</span>
-            {aspectControl}
+            {previewControls}
           </div>
         </header>
         <div ref={canvas} className="timeline-preview-stage">

@@ -20,18 +20,13 @@ export function createLiveTalkVideo(input: {
   avatarName: string | null;
   title: string;
   model: LiveTalkModel;
-  audio: { file: File } | { text: string; voiceId: string };
+  audioFile: File;
 }): Promise<ExportVideoItem> {
   const form = new FormData();
   form.set("avatar_id", input.avatarId);
   form.set("avatar_name", input.avatarName ?? "");
   form.set("model", input.model);
   form.set("title", input.title);
-  if ("file" in input.audio) {
-    form.set("audio_file", input.audio.file);
-  } else {
-    form.set("text", input.audio.text);
-    form.set("voice_id", input.audio.voiceId);
-  }
+  form.set("audio_file", input.audioFile);
   return apiPostForm<ExportVideoItem>(`${route}/video`, form);
 }

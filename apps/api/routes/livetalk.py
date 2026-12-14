@@ -157,28 +157,23 @@ async def generate_video(
     avatar_name: str = Form(""),
     title: str = Form(""),
     model: str = Form("musetalk"),
-    text: str = Form(""),
-    voice_id: UUID | None = Form(None),
     audio_file: UploadFile | None = File(None),
 ):
     settings = request.app.state.settings
     if model not in VIDEO_MODELS:
         raise HTTPException(status_code=400, detail="LiveTalk 口型模型支持 MuseTalk 和 LatentSync。")
-    if audio_file is None and (not text.strip() or len(text) > 1000 or voice_id is None):
-        raise HTTPException(status_code=400, detail="请选择音色并输入 1–1000 字的配音文案。")
-    if audio_file is not None and audio_file.size is not None and not 0 < audio_file.size <= settings.video_creation_audio_max_bytes:
+    if audio_file is None:
+        raise HTTPException(status_code=400, detail="请先生成或导入音频。")
+    if audio_file.size is not None and not 0 < audio_file.size <= settings.video_creation_audio_max_bytes:
         raise HTTPException(status_code=413, detail="上传的音频为空或超过大小限制。")
 
     async with _client(settings) as client:
         live_avatar_id = await _resolve_avatar(client, settings, avatar_id, avatar_name)
-        if audio_file is not None:
-            filename = audio_file.filename or "audio.wav"
-            uploaded = _payload(await client.post("audio/upload", data={
-                "model_name": "upload", "message": filename, "voice": "upload",
-            }, files={"audio_file": (filename, audio_file.file, audio_file.content_type)}))
-            audio_id = _media_id(uploaded, "audio_file")
-        else:
-            audio_id = await _create_audio(client, settings, text, voice_id)
+        filename = audio_file.filename or "audio.wav"
+        uploaded = _payload(await client.post("audio/upload", data={
+            "model_name": "upload", "message": filename, "voice": "upload",
+        }, files={"audio_file": (filename, audio_file.file, audio_file.content_type)}))
+        audio_id = _media_id(uploaded, "audio_file")
         video = _payload(await client.post("video/create", json={
             "avatar_id": live_avatar_id, "audio_id": audio_id, "model_name": model, "vformat": "mp4",
         }))

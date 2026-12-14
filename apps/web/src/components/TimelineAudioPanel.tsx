@@ -39,7 +39,6 @@ export function TimelineAudioPanel({
   const [notice, setNotice] = useState("");
   const mounted = useRef(false);
   const focusId = useRef<string | null>(null);
-  const generated = useRef(new Map<string, { text: string; synthesize: Props["synthesize"]; blob: Blob }>());
   const audio = useRef<HTMLAudioElement>(null);
   const voiceAudio = useRef<HTMLAudioElement>(null);
   const url = useRef<string | null>(null);
@@ -92,7 +91,6 @@ export function TimelineAudioPanel({
     setError("");
     try {
       timeline.current?.removeNarration(block.id);
-      generated.current.delete(block.id);
       const remaining = blocks.filter((item) => item.id !== block.id);
       if (!remaining.length) remaining.push(newBlock());
       setSelectedId((id) => id === block.id ? remaining[0].id : id);
@@ -143,9 +141,7 @@ export function TimelineAudioPanel({
       return;
     }
     void run(id, async () => {
-      const script = text.trim();
-      const cached = generated.current.get(id);
-      const blob = cached?.text === script && cached.synthesize === synthesize ? cached.blob : await synthesize(script);
+      const blob = await synthesize(text.trim());
       const player = audio.current;
       if (!player || !visible || player.closest("[hidden]")) return;
       timeline.current?.pause();
@@ -172,10 +168,6 @@ export function TimelineAudioPanel({
       }
       await timeline.current?.setNarration(segments);
       if (!mounted.current) return;
-      for (const segment of segments) {
-        const script = selection.find((block) => block.id === segment.id)?.text.trim() ?? "";
-        generated.current.set(segment.id, { text: script, synthesize, blob: segment.blob });
-      }
       setNotice(`已更新 ${segments.length} 段配音`);
     });
   }

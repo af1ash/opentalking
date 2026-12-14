@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { AvatarActionLibrary } from "./AvatarActionLibrary";
 import { VideoTimeline, type TimelineEditor } from "./VideoTimeline";
 import { TimelineAudioPanel } from "./TimelineAudioPanel";
@@ -30,6 +30,7 @@ import {
   type VoiceCatalogItem,
 } from "../lib/api";
 import { createLiveTalkVideo, getLiveTalkVoices, LIVETALK_VIDEO_MODELS, synthesizeLiveTalkAudio, type LiveTalkModel, type LiveTalkVoice } from "../lib/livetalk";
+import { renderTimelineAudio } from "../lib/timelineAudio";
 import type { VoiceCloneApplication } from "../lib/voiceCloneApply";
 import { modelLabel } from "../lib/modelLabels";
 import {
@@ -486,8 +487,9 @@ export function VideoCreationWorkspace({
   onFasterLivePortraitConfigChange,
 }: VideoCreationWorkspaceProps) {
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
+  const [assetTab, setAssetTab] = useState<"avatars" | "composition">("avatars");
+  const assetTabsId = useId();
   const timeline = useRef<TimelineEditor>(null);
-  const videoSettings = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (!avatarPickerOpen) return;
     const close = (event: KeyboardEvent) => { if (event.key === "Escape") setAvatarPickerOpen(false); };
@@ -1157,40 +1159,57 @@ export function VideoCreationWorkspace({
     }
   }, [audioFile, audioSource, compositionConfig, createAndMaybePublish, duoDialogAvailable, duoDialogGapMs, duoDialogLines, duoDialogSpeakers, edgeVoice, effectiveIndexTTSConfig, effectiveModel, fasterliveportraitConfig, hlsEndpoint, hlsToken, indexttsConfig.emotion_mode, indexttsEmotionAudioFile, isReferenceVideoMode, models, onExportCreated, onNotify, publishRtmps, qwenModel, qwenVoice, referenceDurationSec, selectedAvatar, showIndexTTSEmotionStrength, showIndexTTSControls, text, title, ttsProvider]);
 
-  async function handleLiveTalkGenerate() {
+  async function handleTimelineGenerate() {
     if (!selectedAvatar || generating) return;
-    const script = text.trim();
-    if (audioSource === "upload" && !audioFile) {
-      onNotify?.("请先上传音频文件。", "info");
-      return;
-    }
-    if (audioSource !== "upload" && (!script || script.length > VIDEO_CREATION_SCRIPT_MAX_CHARS || !selectedLiveTalkVoiceId)) {
-      onNotify?.(liveTalkVoiceError || `请选择 LiveTalk 音色并输入 1–${VIDEO_CREATION_SCRIPT_MAX_CHARS} 字的配音文案。`, "info");
+    const audioClips = timeline.current?.getAudioClips();
+    if (!audioClips?.length) {
+      onNotify?.("时间线上没有音频，请先生成或导入音频。", "info");
       return;
     }
     setGenerating(true);
     setResult(null);
     setVideoJobStatus(null);
     setRtmpsJobStatus(null);
-    setHlsPreviewActive(false);
+    setHlsPreviewActive(Boolean(!useLiveTalk && publishRtmps && hlsEndpoint.trim() && hlsToken.trim()));
+    setHlsPlayerState("idle");
     try {
-      const item = await createLiveTalkVideo({
-        avatarId: selectedAvatar.id, avatarName: selectedAvatar.name, title, model: liveTalkModel,
-        audio: audioSource === "upload" && audioFile ? { file: audioFile } : { text: script, voiceId: selectedLiveTalkVoiceId },
-      });
+      const audioFile = await renderTimelineAudio(audioClips);
+      const item = useLiveTalk ? await createLiveTalkVideo({
+        avatarId: selectedAvatar.id, avatarName: selectedAvatar.name, title, model: liveTalkModel, audioFile,
+      }) : (await createAndMaybePublish({
+        avatarId: selectedAvatar.id, title, model: effectiveModel, audioSource: "upload", audioFile,
+        fasterliveportraitConfig: effectiveModel === "fasterliveportrait" ? fasterliveportraitConfig : undefined,
+        compositionConfig,
+      })).export_video;
+      if (!item) throw new Error("视频任务完成但没有返回 MP4 export");
       setResult(item);
       onExportCreated?.(item);
       onNotify?.(`视频已保存到资产库：${item.title}`, "success");
     } catch (error) {
-      const detail = error instanceof Error ? error.message : "请检查 LiveTalk 服务状态。";
+      const detail = error instanceof Error ? error.message : "请检查视频服务状态。";
       onNotify?.(`视频生成失败：${detail}`, "error");
     } finally {
       setGenerating(false);
     }
   }
 
+  const outputResolutionSelect = (
+    <select
+      aria-label="分辨率"
+      title={timelineMode ? `${selectedVideoOutputSize.width}×${selectedVideoOutputSize.height}` : undefined}
+      value={selectedOutputResolution}
+      onChange={(event) => setVideoOutputResolution(Number(event.target.value))}
+      className={timelineMode ? undefined : "w-full max-w-xs rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium text-slate-700"}
+    >
+      {availableOutputResolutionOptions.map((value) => (
+        <option key={value} value={value}>{outputResolutionOptionLabel(value, maxSelectableOutputResolution)}</option>
+      ))}
+    </select>
+  );
+
   const compositionControls = (
     <div data-testid="video-creation-composition-controls" className="mt-3 space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+      {!timelineMode && <>
             <div>
               <p className="mb-1.5 text-xs font-semibold text-slate-700">输出画幅</p>
               <div className="grid grid-cols-3 gap-2">
@@ -1219,16 +1238,9 @@ export function VideoCreationWorkspace({
                 <p className="text-xs font-semibold text-slate-700">分辨率</p>
                 <p className="text-[11px] font-medium text-slate-500">上限 {resolutionLabel(maxSelectableOutputResolution)}</p>
               </div>
-              <select
-                value={selectedOutputResolution}
-                onChange={(event) => setVideoOutputResolution(Number(event.target.value))}
-                className="w-full max-w-xs rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium text-slate-700"
-              >
-                {availableOutputResolutionOptions.map((value) => (
-                  <option key={value} value={value}>{outputResolutionOptionLabel(value, maxSelectableOutputResolution)}</option>
-                ))}
-              </select>
+              {outputResolutionSelect}
             </div>
+      </>}
             <label className="block text-xs font-semibold text-slate-700">
               本次生成背景
               <select
@@ -1371,29 +1383,23 @@ export function VideoCreationWorkspace({
     </div>
   </>);
 
-  const generationSettings = (<>
-    <div className="grid gap-4 lg:grid-cols-2">
-      <label className="block text-sm font-medium text-slate-700">
-        生成模型
-        {useLiveTalk ? (
-          <select value={liveTalkModel} onChange={(event) => setLiveTalkModel(event.target.value as LiveTalkModel)} disabled={generating}
-            className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
-            {LIVETALK_VIDEO_MODELS.map((item) => <option key={item} value={item}>{modelLabel(item)}</option>)}
-          </select>
-        ) : (
-          <select value={isReferenceVideoMode ? "flashtalk" : effectiveModel} onChange={(event) => setModel(event.target.value)} disabled={isReferenceVideoMode || videoCreationState.modelLocked} className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm disabled:bg-slate-100">
-            {videoCreationModelOptions.map((item) => (
-              <option key={item} value={item} disabled={!videoCreationState.modelLocked && item !== "latentsync" && !models.includes(item)}>{modelLabel(item)}{videoCreationState.modelLocked || item === "latentsync" || models.includes(item) ? "" : "（不可用）"}</option>
-            ))}
-          </select>
-        )}
-      </label>
-      <label className="block text-sm font-medium text-slate-700">
-        标题
-        <input value={title} onChange={(event) => setTitle(event.target.value)} className="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
-      </label>
-    </div>
+  const generationModel = (
+    <label className={timelineMode ? "timeline-model-picker" : "block text-sm font-medium text-slate-700"}>
+      生成模型
+      <select aria-label="生成模型"
+        value={useLiveTalk ? liveTalkModel : isReferenceVideoMode ? "flashtalk" : effectiveModel}
+        onChange={(event) => useLiveTalk ? setLiveTalkModel(event.target.value as LiveTalkModel) : setModel(event.target.value)}
+        disabled={useLiveTalk ? generating : isReferenceVideoMode || videoCreationState.modelLocked || (timelineMode && generating)}
+        className={timelineMode ? "timeline-button" : "mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm disabled:bg-slate-100"}>
+        {(useLiveTalk ? LIVETALK_VIDEO_MODELS : videoCreationModelOptions).map((item) => {
+          const available = useLiveTalk || videoCreationState.modelLocked || item === "latentsync" || models.includes(item);
+          return <option key={item} value={item} disabled={!available}>{modelLabel(item)}{available ? "" : "（不可用）"}</option>;
+        })}
+      </select>
+    </label>
+  );
 
+  const generationOptions = (<>
     <section className="mt-4 rounded-lg border border-orange-200 bg-orange-50/70 p-3">
       <label className="flex items-center gap-2 text-sm font-semibold text-orange-900">
         <input
@@ -1584,7 +1590,7 @@ export function VideoCreationWorkspace({
             </p>
           </div>
         ) : (
-          <p className="mt-3 text-xs text-cyan-900/75">点击“生成并保存”后会自动启动 HLS；播放器会等待 RTMPS 流上线并自动播放画面和声音。</p>
+          <p className="mt-3 text-xs text-cyan-900/75">点击「{timelineMode ? "生成与保存" : "生成并保存"}」后会自动启动 HLS；播放器会等待 RTMPS 流上线并自动播放画面和声音。</p>
         )}
       </section>
     ) : null}
@@ -2040,16 +2046,23 @@ export function VideoCreationWorkspace({
         previewClassName={selectedVideoOutputSize.previewClassName}
         backgroundColor={selectedScene?.background_color}
         avatarLayer={videoAvatarPreviewLayer}
-        outputSizeLabel={`${selectedVideoOutputSize.width}×${selectedVideoOutputSize.height}`}
         projectTitle={<div className="timeline-project">
           <h1>离线视频制作</h1>
           <input aria-label="项目标题" value={title} onChange={(event) => setTitle(event.target.value)} />
         </div>}
-        generationAction={<button type="button" className="timeline-primary" disabled={!selectedAvatar}
-          onClick={() => videoSettings.current?.showModal()}>{generating ? "查看生成任务" : "生成视频素材"}</button>}
-        aspectControl={<select aria-label="预览画幅" value={videoOutputAspect} onChange={(event) => setVideoOutputAspect(event.target.value as VideoCreationOutputAspect)}>
-          {VIDEO_CREATION_OUTPUT_ASPECTS.map((aspect) => <option key={aspect} value={aspect}>{aspect}</option>)}
-        </select>}
+        generationAction={<>
+          {generationModel}
+          <button type="button" className="timeline-primary" disabled={generating || !selectedAvatar || (!useLiveTalk && !availableVideoModels.length)}
+            onClick={() => void handleTimelineGenerate()}>
+            {generating ? "生成中…" : "生成与保存"}
+          </button>
+        </>}
+        previewControls={<>
+          {outputResolutionSelect}
+          <select aria-label="预览画幅" value={videoOutputAspect} onChange={(event) => setVideoOutputAspect(event.target.value as VideoCreationOutputAspect)}>
+            {VIDEO_CREATION_OUTPUT_ASPECTS.map((aspect) => <option key={aspect} value={aspect}>{aspect}</option>)}
+          </select>
+        </>}
         audioPanel={<>
           <TimelineAudioPanel visible={timelineSpeechVisible} initialText={text} maxLength={VIDEO_CREATION_SCRIPT_MAX_CHARS}
             voiceLabel={useLiveTalk ? liveTalkVoice?.name ?? "LiveTalk 音色" : selectedVoiceLabel || "默认音色"}
@@ -2060,34 +2073,54 @@ export function VideoCreationWorkspace({
           {!timelineSpeechVisible && <section className="timeline-studio-card timeline-audio-panel" aria-label="音频生成">
             <header className="timeline-card-heading"><h2><span className="timeline-heading-icon" aria-hidden="true">▥</span>音频生成</h2></header>
             <div className="timeline-panel-content space-y-3">
-              {isReferenceVideoMode ? <p className="text-sm text-slate-600">参考视频使用模型的内置驱动音频。可在生成设置中切换回离线口播。</p> : audioEditor}
+              {audioEditor}
             </div>
           </section>}
         </>}
         assetPanel={<section className="timeline-studio-card timeline-asset-panel" aria-label="视频素材">
           <header className="timeline-card-heading">
             <h2><span className="timeline-heading-icon" aria-hidden="true">▣</span>视频素材</h2>
-            {avatarUploadButton}
+            {assetTab === "avatars" && avatarUploadButton}
           </header>
+          <div className="timeline-asset-tabs" role="tablist" aria-label="视频素材">
+            {([["avatars", "数字人"], ["composition", "画面构图"]] as const).map(([id, label]) => (
+              <button key={id} type="button" role="tab" id={`${assetTabsId}-${id}`} aria-controls={`${assetTabsId}-${id}-panel`}
+                aria-selected={assetTab === id} tabIndex={assetTab === id ? 0 : -1} onClick={() => setAssetTab(id)}
+                onKeyDown={(event) => {
+                  if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+                  event.preventDefault();
+                  const next = event.key === "Home" ? "avatars" : event.key === "End" ? "composition"
+                    : id === "avatars" ? "composition" : "avatars";
+                  setAssetTab(next);
+                  event.currentTarget.ownerDocument.getElementById(`${assetTabsId}-${next}`)?.focus();
+                }}>{label}</button>
+            ))}
+          </div>
           <div className="timeline-panel-content">
-            {pendingAvatarUpload}
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-slate-900">数字人形象</h3>
-              {avatars.length > 3 && <button type="button" className="timeline-button" aria-expanded={avatarPickerOpen}
-                onClick={() => setAvatarPickerOpen(!avatarPickerOpen)}>{avatarPickerOpen ? "收起" : "全部形象"}</button>}
+            <div role="tabpanel" id={`${assetTabsId}-avatars-panel`} aria-labelledby={`${assetTabsId}-avatars`} hidden={assetTab !== "avatars"}>
+              {pendingAvatarUpload}
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-slate-900">数字人形象</h3>
+                {avatars.length > 3 && <button type="button" className="timeline-button" aria-expanded={avatarPickerOpen}
+                  onClick={() => setAvatarPickerOpen(!avatarPickerOpen)}>{avatarPickerOpen ? "收起" : "全部形象"}</button>}
+              </div>
+              <div className="timeline-avatar-grid">
+                {currentAvatars.map((avatar) => <button type="button" key={avatar.id} className="timeline-avatar"
+                  aria-pressed={avatar.id === selectedAvatar?.id} onClick={() => onAvatarChange(avatar.id)}>
+                  <img src={buildApiUrl(`/avatars/${encodeURIComponent(avatar.id)}/preview`)} alt="" loading="lazy" />
+                  <span className="block truncate">{avatar.name ?? avatar.id}</span>
+                  {avatar.id === selectedAvatar?.id && <span className="timeline-avatar-check" aria-hidden="true">✓</span>}
+                </button>)}
+              </div>
+              <AvatarActionLibrary key={selectedAvatar?.id ?? "empty"} avatarId={selectedAvatar?.id ?? ""}
+                avatarName={selectedAvatar?.name ?? selectedAvatar?.id}
+                onAdd={(source) => timeline.current?.add(source)}
+                onImport={(file) => timeline.current?.addBlob(file, file.name, "video")} />
             </div>
-            <div className="timeline-avatar-grid">
-              {currentAvatars.map((avatar) => <button type="button" key={avatar.id} className="timeline-avatar"
-                aria-pressed={avatar.id === selectedAvatar?.id} onClick={() => onAvatarChange(avatar.id)}>
-                <img src={buildApiUrl(`/avatars/${encodeURIComponent(avatar.id)}/preview`)} alt="" loading="lazy" />
-                <span className="block truncate">{avatar.name ?? avatar.id}</span>
-                {avatar.id === selectedAvatar?.id && <span className="timeline-avatar-check" aria-hidden="true">✓</span>}
-              </button>)}
+            <div role="tabpanel" id={`${assetTabsId}-composition-panel`} aria-labelledby={`${assetTabsId}-composition`} hidden={assetTab !== "composition"}>
+              {compositionControls}
             </div>
-            <AvatarActionLibrary key={selectedAvatar?.id ?? "empty"} avatarId={selectedAvatar?.id ?? ""}
-              avatarName={selectedAvatar?.name ?? selectedAvatar?.id}
-              onAdd={(source) => timeline.current?.add(source)}
-              onImport={(file) => timeline.current?.addBlob(file, file.name, "video")} />
+            {generationStatus}
             {renderedVideo && <div className="timeline-rendered-asset">
               <div className="min-w-0"><p className="text-xs text-emerald-700">已保存到资产库</p><p className="truncate text-sm font-semibold">{renderedVideo.name}</p></div>
               <div className="flex shrink-0 flex-wrap gap-1">
@@ -2099,23 +2132,6 @@ export function VideoCreationWorkspace({
           </div>
         </section>}
       />
-      <dialog ref={videoSettings} className="timeline-generation-dialog" aria-labelledby="timeline-generation-title">
-        <header className="timeline-card-heading">
-          <h2 id="timeline-generation-title">生成视频素材</h2>
-          <form method="dialog"><button type="submit" className="timeline-button">关闭</button></form>
-        </header>
-        <div className="p-4">
-          <p className="mb-3 text-xs text-slate-600">使用当前形象和音频来源生成独立素材，完成后可加入时间线。</p>
-          {generationModes}
-          <div className="mt-4">{generationSettings}</div>
-          {isReferenceVideoMode && referenceDuration}
-          <details className="timeline-settings mt-4"><summary>画面构图</summary>{compositionControls}</details>
-          {generationStatus}
-          <button type="button" className="timeline-primary mt-4" disabled={generating || !selectedAvatar || (!useLiveTalk && !availableVideoModels.length)}
-            onClick={() => void (useLiveTalk ? handleLiveTalkGenerate() : handleGenerate())}>{generating ? "生成中…" : "生成并保存"}</button>
-          {renderedVideo && <button type="button" className="timeline-button ml-2" onClick={() => { timeline.current?.add(renderedVideo); videoSettings.current?.close(); }}>加入时间线</button>}
-        </div>
-      </dialog>
       {cloneDrawer}
     </>;
   }
@@ -2170,7 +2186,14 @@ export function VideoCreationWorkspace({
             {generationModes}
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto p-4">
-            {generationSettings}
+            <div className="grid gap-4 lg:grid-cols-2">
+              {generationModel}
+              <label className="block text-sm font-medium text-slate-700">
+                标题
+                <input value={title} onChange={(event) => setTitle(event.target.value)} className="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
+              </label>
+            </div>
+            {generationOptions}
             {isReferenceVideoMode ? referenceDuration : audioSourcePicker}
             {audioEditor}
             <div className="mt-5 flex flex-wrap items-center gap-3">

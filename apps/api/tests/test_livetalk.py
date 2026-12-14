@@ -72,8 +72,6 @@ def test_video_uses_livetalk_audio_id_and_saves_local_export(monkeypatch, tmp_pa
         seen.append(route)
         if route == "avatar/retrieve":
             return httpx.Response(200, json={"status": "success", "data": {"avatars": [{"id": AVATAR_ID, "name": "主播"}]}})
-        if route == "audio/create":
-            return httpx.Response(200, json={"id": AUDIO_ID, "audio_file": "/media/audio.wav"})
         if route == "audio/upload":
             assert b'name="audio_file"; filename="source.wav"' in req.content
             return httpx.Response(200, json={"status": "success", "data": {"id": AUDIO_ID, "audio_file": "/media/audio.wav"}})
@@ -88,7 +86,12 @@ def test_video_uses_livetalk_audio_id_and_saves_local_export(monkeypatch, tmp_pa
 
     with _api(monkeypatch, tmp_path, upstream) as api:
         form = {"avatar_id": "local-avatar", "avatar_name": "主播", "title": "样片"}
-        generated = api.post(f"{ROUTE}/video", data={**form, "text": "测试", "voice_id": VOICE_ID})
+        no_audio = api.post(f"{ROUTE}/video", data={**form, "text": "测试", "voice_id": VOICE_ID})
+        assert no_audio.status_code == 400
+        assert "请先生成或导入音频" in no_audio.json()["detail"]
+        assert not seen
+
+        generated = api.post(f"{ROUTE}/video", data=form, files={"audio_file": ("source.wav", b"test-wav", "audio/wav")})
         assert generated.status_code == 200, generated.text
         item = generated.json()
         assert item["avatar_id"] == "local-avatar"
@@ -96,13 +99,7 @@ def test_video_uses_livetalk_audio_id_and_saves_local_export(monkeypatch, tmp_pa
         assert item["kind"] == "video_creation"
         assert api.get(item["download_url"]).content == b"test-mp4"
 
-        uploaded = api.post(f"{ROUTE}/video", data=form, files={"audio_file": ("source.wav", b"test-wav", "audio/wav")})
-        assert uploaded.status_code == 200, uploaded.text
-
-    assert seen == [
-        "avatar/retrieve", "audio/create", "video/create", "video/stream",
-        "avatar/retrieve", "audio/upload", "video/create", "video/stream",
-    ]
+    assert seen == ["avatar/retrieve", "audio/upload", "video/create", "video/stream"]
 
 
 def test_livetalk_error_envelope_is_not_treated_as_success(monkeypatch, tmp_path):
