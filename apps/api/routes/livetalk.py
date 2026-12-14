@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import UUID
@@ -8,13 +8,15 @@ from uuid import UUID
 import anyio
 import httpx
 from fastapi import APIRouter, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from opentalking.core.config import Settings
 from opentalking.export_store import create_video_export_from_file
 
-router = APIRouter(prefix="/offline-video/livetalk", tags=["offline-video"])
+ROUTE = "/offline-video/livetalk"
+router = APIRouter(prefix=ROUTE, tags=["offline-video"])
 VIDEO_MODELS = {"musetalk", "latentsync"}
 
 
@@ -81,18 +83,16 @@ async def _create_audio(client: httpx.AsyncClient, settings: Settings, text: str
 
 
 async def _resolve_avatar(client: httpx.AsyncClient, settings: Settings, avatar_id: str, avatar_name: str) -> str:
+    avatars = await _retrieve_avatars(client)
+    if any(str(item["id"]) == avatar_id for item in avatars):
+        return avatar_id
     configured = settings.livetalk_avatar_ids.get(avatar_id)
     if configured is not None:
         return str(configured)
-    avatars = _payload(await client.get("avatar/retrieve")).get("avatars")
-    if not isinstance(avatars, list):
-        raise HTTPException(status_code=502, detail="LiveTalk 未返回形象列表。")
-    exact = next((item for item in avatars if item.get("id") == avatar_id), None)
     matching = [item for item in avatars if avatar_name.strip() and item.get("name") == avatar_name.strip()]
-    avatar = exact or (matching[0] if len(matching) == 1 else None)
-    if avatar is None:
+    if len(matching) != 1:
         raise HTTPException(status_code=400, detail="请在 LiveTalk 准备同名形象，或配置 OPENTALKING_LIVETALK_AVATAR_IDS。")
-    return str(avatar["id"])
+    return str(matching[0]["id"])
 
 
 async def _media_chunks(response: httpx.Response, max_bytes: int):
@@ -110,6 +110,92 @@ async def _media_chunks(response: httpx.Response, max_bytes: int):
         raise HTTPException(status_code=502, detail="LiveTalk 返回的媒体文件为空。")
 
 
+async def _retrieve_avatars(client: httpx.AsyncClient) -> list[dict]:
+    avatars = _payload(await client.get("avatar/retrieve")).get("avatars")
+    if not isinstance(avatars, list):
+        raise HTTPException(status_code=502, detail="LiveTalk 未返回形象列表。")
+    return avatars
+
+
+async def _proxy_video(request: Request, path: str, params: dict[str, str]) -> StreamingResponse | Response:
+    stack = AsyncExitStack()
+    try:
+        client = await stack.enter_async_context(_client(request.app.state.settings))
+        headers = {"Accept-Encoding": "identity"}
+        if media_range := request.headers.get("Range"):
+            headers["Range"] = media_range
+        upstream = await stack.enter_async_context(client.stream("GET", path, params=params, headers=headers))
+        forwarded = {
+            name: upstream.headers[name]
+            for name in ("content-type", "content-length", "content-range", "accept-ranges")
+            if name in upstream.headers
+        }
+        if upstream.status_code == 416:
+            await stack.aclose()
+            forwarded.pop("content-length", None)
+            return Response(status_code=416, headers=forwarded)
+        if upstream.status_code == 404 or "json" in upstream.headers.get("content-type", ""):
+            raise HTTPException(status_code=404, detail="LiveTalk 视频素材不可用。")
+        if not upstream.is_success:
+            raise HTTPException(status_code=502, detail=f"LiveTalk 无法读取视频素材（HTTP {upstream.status_code}）。")
+    except BaseException as error:
+        with anyio.CancelScope(shield=True):
+            await stack.__aexit__(type(error), error, error.__traceback__)
+        raise
+
+    async def body():
+        try:
+            async for chunk in upstream.aiter_bytes():
+                yield chunk
+        finally:
+            with anyio.CancelScope(shield=True):
+                await stack.aclose()
+
+    return StreamingResponse(body(), status_code=upstream.status_code, headers=forwarded)
+
+
+@router.get("/avatars")
+async def list_avatars(request: Request):
+    async with _client(request.app.state.settings) as client:
+        avatars = await _retrieve_avatars(client)
+    return {"items": [
+        {
+            "id": avatar["id"],
+            "name": avatar["name"],
+            "width": avatar.get("width"),
+            "height": avatar.get("height"),
+            "preview_url": f"{ROUTE}/avatars/{avatar['id']}/preview" if avatar.get("video_file") else None,
+        }
+        for avatar in avatars
+    ]}
+
+
+@router.get("/avatars/{avatar_id}/preview", response_model=None)
+async def preview_avatar(avatar_id: UUID, request: Request):
+    return await _proxy_video(request, "avatar/stream", {"avatar_id": str(avatar_id)})
+
+
+@router.get("/avatars/{avatar_id}/actions")
+async def list_actions(avatar_id: UUID, request: Request):
+    async with _client(request.app.state.settings) as client:
+        result = _payload(await client.get("framesequence/retrieve", params={"avatar_id": str(avatar_id), "isstatic": "false"}))
+    actions = result.get("videos")
+    if not isinstance(actions, list):
+        raise HTTPException(status_code=502, detail="LiveTalk 未返回动作素材列表。")
+    return {"items": [
+        {
+            "id": action["id"], "name": action["name"], "kind": "video", "duration": action.get("duration"),
+            "url": f"{ROUTE}/actions/{action['id']}/media",
+        }
+        for action in actions if str(action.get("avatar_id")) == str(avatar_id)
+    ]}
+
+
+@router.get("/actions/{action_id}/media", response_model=None)
+async def get_action_media(action_id: UUID, request: Request):
+    return await _proxy_video(request, "framesequence/stream", {"framesequence_id": str(action_id)})
+
+
 @router.get("/voices")
 async def list_voices(request: Request):
     async with _client(request.app.state.settings) as client:
@@ -122,7 +208,7 @@ async def list_voices(request: Request):
             "id": voice["id"],
             "name": voice["name"],
             "description": voice.get("description"),
-            "sample_url": f"/offline-video/livetalk/voices/{voice['id']}/sample" if voice.get("wav_file") else None,
+            "sample_url": f"{ROUTE}/voices/{voice['id']}/sample" if voice.get("wav_file") else None,
         }
         for voice in voices
     ]}

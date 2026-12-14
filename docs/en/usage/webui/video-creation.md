@@ -4,7 +4,7 @@ Video Creation generates a downloadable narrated digital-human video. It differs
 
 ## Timeline editing
 
-Offline Video Production uses LiveTalk for narration voices, speech generation, and lip-sync video. The OpenTalking API defaults to `http://127.0.0.1:18000`. Set `OPENTALKING_LIVETALK_BASE_URL` for a different address and set `OPENTALKING_LIVETALK_API_TOKEN` on the API server when LiveTalk requires authentication. Avatars match by ID or unique name. Set `OPENTALKING_LIVETALK_AVATAR_IDS` to map OpenTalking avatar IDs to LiveTalk UUIDs when their names differ.
+Offline Video Production uses LiveTalk for narration voices, speech generation, and lip-sync video. The OpenTalking API defaults to `http://127.0.0.1:18000`. Set `OPENTALKING_LIVETALK_BASE_URL` for a different address and set `OPENTALKING_LIVETALK_API_TOKEN` on the API server when LiveTalk requires authentication. The workspace uses LiveTalk avatar IDs. For older clients that send OpenTalking IDs, set `OPENTALKING_LIVETALK_AVATAR_IDS` when the avatar names differ.
 
 LiveTalk generates lip-sync video with MuseTalk or LatentSync and saves the result in the OpenTalking asset library. Rendering from an uploaded file requires `POST /digital-human/api/audio/upload` on the LiveTalk server. Reference generation, QuickTalk two-speaker dialogue, and RTMPS publishing continue to use their OpenTalking APIs. The voice play button reads the existing sample from LiveTalk’s `GET /digital-human/api/voice/stream` endpoint. Text-card preview and generation use the speech synthesis endpoint.
 
@@ -113,7 +113,7 @@ Read the page error first, then inspect API logs. If generation succeeded but pl
 
 ## Offline Video Production workspace
 
-The new **离线视频制作** (Offline Video Production) tab keeps the original Video Creation workspace available. Use the Avatar tab in the Video Assets panel to select an avatar and add actions. The server discovers videos in the avatar's `actions/`, `motions/`, `videos/`, and `source/` directories, along with its existing preview video. Local imports remain in the current page and are not uploaded.
+The new **离线视频制作** (Offline Video Production) tab keeps the original Video Creation workspace available. Use the Avatar tab in the Video Assets panel to select an avatar and add actions. LiveTalk supplies the avatar and action catalogs. Local imports remain in the current page and are not uploaded.
 
 Preview the composition in the center and edit clips on the timeline below. Use the selectors in the upper-right corner of the video preview to set the aspect ratio and resolution. The Composition tab in the Video Assets panel controls the background and avatar placement. The play button on each text card synthesizes speech for preview. **全部生成音频** (Generate All Audio) adds narration to the timeline. Choose the model on the right of the workspace header and click **生成与保存** (Generate and Save) to generate a video from the audio track. Add audio to the timeline before generating video. Add the finished asset to the timeline from the Video Assets panel.
 
@@ -123,7 +123,7 @@ Click the ruler or an empty lane to seek, then select a clip and click Split or 
 
 Undo/redo records each drag as one edit. Arrow keys move the selected clip by one frame at 30 fps; Shift+Arrow moves it by one second. Delete removes it; Ctrl/⌘ Z undoes and Ctrl/⌘ Shift Z redoes. You can also edit the selected clip's start time numerically. Video 2 covers Video 1 during overlaps. Video source audio is muted; the audio track plays independently. Switching avatars clears the sequence and selected assets. Editing state is page-local; project saving and timeline video export are not supported. The generation button still creates the original offline video job. Media must be supported by the browser; actual browser playback has not yet been verified.
 
-`GET /avatars/{avatar_id}/actions` returns `{items: [{id, name, kind: "video", url}]}`. Each URL addresses `GET /avatars/{avatar_id}/actions/media/{asset_path}`, restricted to discovered videos belonging to the selected avatar.
+Avatars come from LiveTalk's `GET /digital-human/api/avatar/retrieve`. Actions come from `GET /digital-human/api/framesequence/retrieve?avatar_id=<UUID>&isstatic=false`. OpenTalking proxies the video streams for previews and timeline clips.
 
 Timeline interactions adapt omniclip’s drag, source-trim, and split model to React. The upstream MIT license is retained at `apps/web/third_party/omniclip.LICENSE`.
 

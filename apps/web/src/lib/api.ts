@@ -74,8 +74,8 @@ async function throwIfNotOk(r: Response): Promise<void> {
   throw new ApiError(r.status, detail, body);
 }
 
-export async function apiGet<T>(path: string): Promise<T> {
-  const r = await fetch(buildApiUrl(path));
+export async function apiGet<T>(path: string, init?: RequestInit): Promise<T> {
+  const r = await fetch(buildApiUrl(path), init);
   await throwIfNotOk(r);
   return r.json() as Promise<T>;
 }

@@ -6,7 +6,7 @@
 
 ## 离线视频制作
 
-离线视频制作的口播音色、音频生成和口型视频生成使用 LiveTalk。OpenTalking 服务端默认连接 `http://127.0.0.1:18000`，可通过 `OPENTALKING_LIVETALK_BASE_URL` 指定地址。如 LiveTalk 开启接口鉴权，在服务端设置 `OPENTALKING_LIVETALK_API_TOKEN`。形象按 ID 或唯一同名匹配，名称不同时可用 `OPENTALKING_LIVETALK_AVATAR_IDS` 指定 OpenTalking 形象 ID 到 LiveTalk UUID 的映射。
+离线视频制作的口播音色、音频生成和口型视频生成使用 LiveTalk。OpenTalking 服务端默认连接 `http://127.0.0.1:18000`，可通过 `OPENTALKING_LIVETALK_BASE_URL` 指定地址。如 LiveTalk 开启接口鉴权，在服务端设置 `OPENTALKING_LIVETALK_API_TOKEN`。离线视频制作直接使用 LiveTalk 形象 ID。旧客户端提交 OpenTalking 形象 ID 时，可通过 `OPENTALKING_LIVETALK_AVATAR_IDS` 配置映射，或按唯一同名匹配。
 
 LiveTalk 口型视频支持 MuseTalk 和 LatentSync，并保存到 OpenTalking 资产库。以本地音频生成视频时，LiveTalk 服务需包含 `POST /digital-human/api/audio/upload`。参考视频、QuickTalk 双人对话和 RTMPS 发布沿用 OpenTalking 的对应接口。音色旁的播放按钮通过 LiveTalk 的 `GET /digital-human/api/voice/stream` 播放已有样本。文本卡片的试听和生成使用配音接口。
 
@@ -115,7 +115,7 @@ LiveTalk 口型视频支持 MuseTalk 和 LatentSync，并保存到 OpenTalking �
 
 ## 离线视频制作模块
 
-顶部新增“离线视频制作”，原“视频创作”入口继续保留。在右侧「视频素材」的「数字人」标签页选择形象和动作素材。服务端从该形象目录的 `actions/`、`motions/`、`videos/`、`source/` 和已有预览视频发现素材；本地导入的视频仅用于当前页面，不上传到服务端。
+顶部新增“离线视频制作”，原“视频创作”入口继续保留。在右侧「视频素材」的「数字人」标签页选择形象和动作素材。形象与动作列表来自 LiveTalk，本地导入的视频仅用于当前页面，不上传到服务端。
 
 中间画布用于预览，底部时间线用于编排。视频预览右上角可调整画幅和分辨率，右侧「画面构图」标签页用于调整背景和人物位置。文本卡片的播放按钮生成音频供试听。「全部生成音频」将各段配音加入时间线。标题同行右侧可选择生成模型，点击「生成与保存」使用时间线音轨生成视频素材，空音轨会提示先生成或导入音频。生成完成后，可从「视频素材」加入时间线。
 
@@ -129,7 +129,7 @@ LiveTalk 口型视频支持 MuseTalk 和 LatentSync，并保存到 OpenTalking �
 
 重叠的视频由视频 2 覆盖视频 1；视频原声静音，音频轨道独立播放。更换形象会清空当前时间线和已选素材。编辑数据仅保留在当前页面，尚不支持保存工程或导出时间线合成视频；右侧生成按钮仍生成原有离线任务的视频。媒体格式需要浏览器支持，尚未进行真实浏览器播放验证。
 
-动作素材接口：`GET /avatars/{avatar_id}/actions` 返回 `{items: [{id, name, kind: "video", url}]}`；返回的 `url` 指向 `GET /avatars/{avatar_id}/actions/media/{asset_path}`，仅允许访问当前形象已发现的视频素材。
+动作素材接口：形象目录来自 LiveTalk 的 `GET /digital-human/api/avatar/retrieve`，动作目录来自 `GET /digital-human/api/framesequence/retrieve?avatar_id=<UUID>&isstatic=false`。预览和入轨视频由 OpenTalking 转发 LiveTalk 的媒体流。
 
 时间线交互参考本地 omniclip 的片段拖动、源素材裁剪与切割模型，适配为 React 组件；上游 MIT 许可保存在 `apps/web/third_party/omniclip.LICENSE`。
 

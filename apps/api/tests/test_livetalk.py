@@ -135,3 +135,48 @@ def test_voice_sample_reads_the_existing_file_without_synthesizing(monkeypatch, 
         assert sample.content == b"original-sample"
 
     assert seen == [("GET", "/digital-human/api/voice/retrieve"), ("GET", "/digital-human/api/voice/stream")]
+
+
+def test_avatar_catalog_actions_and_media_use_the_same_livetalk_ids(monkeypatch, tmp_path):
+    action_id = "00000000-0000-0000-0000-000000000005"
+    seen = []
+
+    def upstream(req):
+        assert req.method == "GET"
+        assert req.headers["authorization"] == "Token test-token"
+        endpoint = req.url.path.removeprefix("/digital-human/api/")
+        seen.append(endpoint)
+        if endpoint == "avatar/retrieve":
+            return httpx.Response(200, json={"status": "success", "data": {"avatars": [
+                {"id": AVATAR_ID, "name": "主播", "video_file": "/media/avatar.mp4", "width": 720, "height": 1280},
+            ]}})
+        if endpoint == "framesequence/retrieve":
+            assert dict(req.url.params) == {"avatar_id": AVATAR_ID, "isstatic": "false"}
+            return httpx.Response(200, json={"status": "success", "data": {"videos": [
+                {"id": action_id, "name": "挥手", "avatar_id": AVATAR_ID, "duration": 3.5},
+                {"id": VOICE_ID, "name": "其他角色的动作", "avatar_id": VIDEO_ID},
+            ]}})
+        if endpoint == "avatar/stream":
+            assert req.url.params["avatar_id"] == AVATAR_ID
+            return httpx.Response(200, content=b"preview", headers={"Content-Type": "video/mp4"})
+        assert endpoint == "framesequence/stream"
+        assert req.url.params["framesequence_id"] == action_id
+        assert req.headers["Range"] == "bytes=0-2"
+        return httpx.Response(206, content=b"act", headers={
+            "Content-Type": "video/mp4", "Content-Range": "bytes 0-2/15", "Accept-Ranges": "bytes",
+        })
+
+    with _api(monkeypatch, tmp_path, upstream) as api:
+        avatar, = api.get(f"{ROUTE}/avatars").json()["items"]
+        assert avatar["id"] == AVATAR_ID
+        assert [avatar["width"], avatar["height"]] == [720, 1280]
+        assert api.get(avatar["preview_url"]).content == b"preview"
+
+        action, = api.get(f"{ROUTE}/avatars/{avatar['id']}/actions").json()["items"]
+        assert (action["id"], action["kind"], action["duration"]) == (action_id, "video", 3.5)
+        response = api.get(action["url"], headers={"Range": "bytes=0-2"})
+        assert response.status_code == 206
+        assert response.headers["content-range"] == "bytes 0-2/15"
+        assert response.content == b"act"
+
+    assert seen == ["avatar/retrieve", "avatar/stream", "framesequence/retrieve", "framesequence/stream"]

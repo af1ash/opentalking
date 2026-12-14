@@ -1,5 +1,4 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useReducer, useRef, useState, type ReactNode } from "react";
-import { buildApiUrl } from "../lib/api";
 import { TimelineTracks, formatTimelineTime } from "./TimelineTracks";
 import { FRAME, clipEnd, emptyHistory, newClipId, replaceNarration, sourceTime, timelineReducer, type NarrationClip, type TimelineClip, type TimelineSource } from "../lib/timelineEditing";
 
@@ -16,6 +15,7 @@ export type TimelineEditor = {
 
 type Props = {
   avatarId: string;
+  avatarPreviewUrl?: string;
   audioPanel: ReactNode;
   assetPanel: ReactNode;
   projectTitle: ReactNode;
@@ -72,7 +72,7 @@ async function readWaveform(blob: Blob) {
 }
 
 export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTimeline({
-  avatarId, previewClassName, backgroundColor, backgroundUrl, avatarLayer,
+  avatarId, avatarPreviewUrl, previewClassName, backgroundColor, backgroundUrl, avatarLayer,
   audioPanel, assetPanel, projectTitle, generationAction, previewControls,
 }, ref) {
   const [history, dispatch] = useReducer(timelineReducer, emptyHistory);
@@ -323,8 +323,9 @@ export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTim
         <div ref={canvas} className="timeline-preview-stage">
           <div className={`timeline-preview-canvas relative overflow-hidden ${previewClassName}`} style={{ backgroundColor }}>
             {backgroundUrl && <img src={backgroundUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />}
-            {!active && avatarId && <img src={buildApiUrl(`/avatars/${encodeURIComponent(avatarId)}/preview`)} alt="形象预览" className="absolute object-contain" style={layer} />}
-            {!active && !avatarId && <div className="absolute inset-0 grid place-items-center text-sm text-slate-400">选择数字人形象后预览</div>}
+            {!active && (avatarPreviewUrl
+              ? <video key={avatarPreviewUrl} src={avatarPreviewUrl} aria-label="形象预览" muted playsInline preload="metadata" className="absolute object-contain" style={layer} />
+              : <div className="absolute inset-0 grid place-items-center text-sm text-slate-400">{avatarId ? "当前形象没有预览视频" : "选择数字人形象后预览"}</div>)}
             {clips.map(clip => {
               const props = { src: clip.url, preload: "auto", ref: (node: HTMLMediaElement | null) => {
                 if (node) media.current.set(clip.id, node);

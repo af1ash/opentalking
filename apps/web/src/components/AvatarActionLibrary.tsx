@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { buildApiUrl } from "../lib/api";
+import { getLiveTalkActions, type LiveTalkAction } from "../lib/livetalk";
 import { formatTimelineTime } from "./TimelineTracks";
 import type { TimelineSource } from "../lib/timelineEditing";
 
@@ -11,7 +11,7 @@ type Props = {
 };
 
 export function AvatarActionLibrary({ avatarId, avatarName, onAdd, onImport }: Props) {
-  const [actions, setActions] = useState<TimelineSource[]>([]);
+  const [actions, setActions] = useState<LiveTalkAction[]>([]);
   const [loading, setLoading] = useState(Boolean(avatarId));
   const [error, setError] = useState("");
   const [durations, setDurations] = useState<Record<string, number>>({});
@@ -21,10 +21,8 @@ export function AvatarActionLibrary({ avatarId, avatarName, onAdd, onImport }: P
     const controller = new AbortController();
     async function load() {
       try {
-        const response = await fetch(buildApiUrl(`/avatars/${encodeURIComponent(avatarId)}/actions`), { signal: controller.signal });
-        if (!response.ok) throw new Error();
-        const { items }: { items: TimelineSource[] } = await response.json();
-        if (!controller.signal.aborted) setActions(items.map(item => ({ ...item, url: buildApiUrl(item.url) })));
+        const items = await getLiveTalkActions(avatarId, controller.signal);
+        if (!controller.signal.aborted) setActions(items);
       } catch {
         if (!controller.signal.aborted) setError("当前形象的动作素材加载失败。");
       } finally {
@@ -50,20 +48,23 @@ export function AvatarActionLibrary({ avatarId, avatarName, onAdd, onImport }: P
     {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
     {!loading && !error && !actions.length && <p className="rounded-lg border border-dashed border-slate-200 bg-slate-50 p-3 text-xs text-slate-500">{avatarId ? "当前形象还没有动作素材，可导入本地视频。" : "请先选择形象。"}</p>}
     <div className="timeline-action-grid">
-      {actions.map(source => <article key={source.id} className="timeline-action-card">
-        <div className="timeline-action-media">
-          <video src={source.url} controls muted playsInline preload="metadata" aria-label={source.name}
-            onLoadedMetadata={(event) => {
-              const duration = event.currentTarget.duration;
-              if (Number.isFinite(duration)) setDurations((current) => ({ ...current, [source.id]: duration }));
-            }} />
-          {durations[source.id] != null && <span className="timeline-action-duration pointer-events-none">{formatTimelineTime(durations[source.id])}</span>}
-        </div>
-        <div className="timeline-action-label">
-          <span className="truncate" title={source.name}>{source.name}</span>
-          <button type="button" className="timeline-button" aria-label={`添加 ${source.name} 到时间线`} onClick={() => onAdd(source)}>＋</button>
-        </div>
-      </article>)}
+      {actions.map(source => {
+        const duration = durations[source.id] ?? source.duration;
+        return <article key={source.id} className="timeline-action-card">
+          <div className="timeline-action-media">
+            <video src={source.url} controls muted playsInline preload="metadata" aria-label={source.name}
+              onLoadedMetadata={(event) => {
+                const duration = event.currentTarget.duration;
+                if (Number.isFinite(duration)) setDurations((current) => ({ ...current, [source.id]: duration }));
+              }} />
+            {duration != null && <span className="timeline-action-duration pointer-events-none">{formatTimelineTime(duration)}</span>}
+          </div>
+          <div className="timeline-action-label">
+            <span className="truncate" title={source.name}>{source.name}</span>
+            <button type="button" className="timeline-button" aria-label={`添加 ${source.name} 到时间线`} onClick={() => onAdd(source)}>＋</button>
+          </div>
+        </article>;
+      })}
     </div>
   </section>;
 }
