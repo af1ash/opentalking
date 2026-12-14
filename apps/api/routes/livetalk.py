@@ -167,7 +167,7 @@ async def list_avatars(request: Request):
             "width": avatar.get("width"),
             "height": avatar.get("height"),
             "preview_url": f"{ROUTE}/avatars/{avatar['id']}/preview" if avatar.get("video_file") else None,
-            "poster_url": f"{ROUTE}/avatars/{avatar['id']}/poster" if avatar.get("video_file") else None,
+            "poster_url": f"{ROUTE}/avatars/{avatar['id']}/poster" if avatar.get("image_file") or avatar.get("video_file") else None,
         }
         for avatar in avatars
     ]}
