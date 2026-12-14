@@ -19,7 +19,6 @@ type Props = {
   avatarPreviewUrl?: string;
   audioPanel: ReactNode;
   assetPanel: ReactNode;
-  projectTitle: ReactNode;
   generationAction: ReactNode;
   previewControls: ReactNode;
   previewClassName: string;
@@ -80,7 +79,7 @@ async function readWaveform(blob: Blob) {
 
 export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTimeline({
   avatarId, avatarPreviewUrl, previewClassName, backgroundColor, backgroundUrl, avatarLayer,
-  audioPanel, assetPanel, projectTitle, generationAction, previewControls,
+  audioPanel, assetPanel, generationAction, previewControls,
 }, ref) {
   const [history, dispatch] = useReducer(timelineReducer, emptyHistory);
   const clips = history.present;
@@ -313,14 +312,6 @@ export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTim
   }
 
   return <main className="timeline-studio" aria-label="离线视频制作" data-panel={studioPanel}>
-    <header className="timeline-studio-header">
-      {projectTitle}
-      <div className="timeline-studio-actions">
-        <button type="button" className={button} aria-label="撤销" title="撤销" disabled={!history.past.length} onClick={() => { setPlaying(false); dispatch({ type: "undo" }); }}>↶</button>
-        <button type="button" className={button} aria-label="重做" title="重做" disabled={!history.future.length} onClick={() => { setPlaying(false); dispatch({ type: "redo" }); }}>↷</button>
-        {generationAction}
-      </div>
-    </header>
     <div className="timeline-panel-switcher" role="group" aria-label="离线制作面板">
       {STUDIO_PANELS.map(([id, label]) => <button key={id} type="button" className={button}
         aria-pressed={studioPanel === id} onClick={() => setStudioPanel(id)}>{label}</button>)}
@@ -375,6 +366,7 @@ export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTim
     </div>
     <TimelineTracks clips={clips} time={time} onSeek={seek} onEditStart={() => setPlaying(false)} dispatch={dispatch}
       posters={posters} waveforms={waveforms} showSecondVideo={track === 1} locked={locked}
+      canUndo={history.past.length > 0} canRedo={history.future.length > 0} generationAction={generationAction}
       onToggleLock={(lane) => {
         const current = lockedTracks.current;
         lockedTracks.current = current.includes(lane) ? current.filter((item) => item !== lane) : [...current, lane];

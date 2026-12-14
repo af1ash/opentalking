@@ -27,7 +27,6 @@ body:has(.timeline-app-shell) {
   color: #0f172a;
 }
 
-.timeline-studio-header,
 .timeline-studio-card {
   min-width: 0;
   border: 1px solid #e2e8f0;
@@ -36,7 +35,6 @@ body:has(.timeline-app-shell) {
   box-shadow: 0 1px 2px rgb(15 23 42 / 4%);
 }
 
-.timeline-studio-header,
 .timeline-card-heading,
 .timeline-track-header {
   display: flex;
@@ -46,13 +44,7 @@ body:has(.timeline-app-shell) {
   padding: 10px 14px;
 }
 
-.timeline-studio-header {
-  flex-wrap: wrap;
-  flex-shrink: 0;
-}
-
-.timeline-project,
-.timeline-studio-actions,
+.timeline-track-actions,
 .timeline-track-tools,
 .timeline-zoom {
   display: flex;
@@ -61,33 +53,11 @@ body:has(.timeline-app-shell) {
   gap: 6px;
 }
 
-.timeline-project {
-  min-width: 0;
-  gap: 12px;
-}
-
-.timeline-project h1,
 .timeline-card-heading h2,
 .timeline-track-header h2 {
   font-size: 1rem;
   font-weight: 650;
   white-space: nowrap;
-}
-
-.timeline-project input {
-  min-width: 0;
-  width: min(15rem, 45vw);
-  border: 1px solid transparent;
-  border-radius: 6px;
-  padding: 4px 8px;
-  background: #f8fafc;
-  color: #334155;
-  font-size: .875rem;
-}
-
-.timeline-project input:hover,
-.timeline-project input:focus {
-  border-color: #a5f3fc;
 }
 
 .timeline-studio-grid {
@@ -385,7 +355,8 @@ body:has(.timeline-app-shell) {
 .timeline-track-panel { min-height: 0; max-height: 46%; overflow: auto; overscroll-behavior: contain; }
 .timeline-track-header { justify-content: flex-start; flex-wrap: wrap; border-bottom: 1px solid #e2e8f0; }
 .timeline-track-tools { min-width: 0; border-left: 1px solid #e2e8f0; padding-left: 10px; }
-.timeline-zoom { flex-wrap: nowrap; margin-left: auto; }
+.timeline-track-actions { min-width: 0; justify-content: flex-end; margin-left: auto; }
+.timeline-zoom { flex-wrap: nowrap; }
 .timeline-zoom input { width: clamp(3rem, 9vw, 9rem); }
 .timeline-tool { display: inline-flex; align-items: center; gap: 4px; color: #475569; font-size: .75rem; white-space: nowrap; }
 
@@ -441,7 +412,7 @@ body:has(.timeline-app-shell) {
 
   .timeline-panel-switcher .timeline-button { padding-inline: 2px; }
   .timeline-studio-grid { grid-template-columns: minmax(0, 1fr); }
-  .timeline-studio-header { gap: 6px; padding: 6px 8px; }
+  .timeline-track-header { gap: 6px; padding: 6px 8px; }
   .timeline-track-panel { max-height: none; flex: 1; }
 
   .timeline-studio:not([data-panel="audio"]) .timeline-audio-panel,

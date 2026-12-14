@@ -2070,10 +2070,6 @@ export function VideoCreationWorkspace({
         previewClassName={selectedVideoOutputSize.previewClassName}
         backgroundColor={selectedScene?.background_color}
         avatarLayer={videoAvatarPreviewLayer}
-        projectTitle={<div className="timeline-project">
-          <h1>离线视频制作</h1>
-          <input aria-label="项目标题" value={title} onChange={(event) => setTitle(event.target.value)} />
-        </div>}
         generationAction={<>
           {generationModel}
           <button type="button" className="timeline-primary" disabled={generating || !liveTalkAvatar}

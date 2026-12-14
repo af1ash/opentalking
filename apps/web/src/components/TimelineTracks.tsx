@@ -18,6 +18,9 @@ type Props = {
   showSecondVideo: boolean;
   locked: number[];
   onToggleLock: (track: number) => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  generationAction: ReactNode;
   controls: ReactNode;
   children: ReactNode;
 };
@@ -48,7 +51,10 @@ const ClipArtwork = memo(function ClipArtwork({ clip, poster, peaks }: { clip: T
   }} />;
 });
 
-export function TimelineTracks({ clips, time, onSeek, onEditStart, dispatch, posters, waveforms, showSecondVideo, locked, onToggleLock, controls, children }: Props) {
+export function TimelineTracks({
+  clips, time, onSeek, onEditStart, dispatch, posters, waveforms, showSecondVideo, locked, onToggleLock,
+  canUndo, canRedo, generationAction, controls, children,
+}: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
   const [viewportWidth, setViewportWidth] = useState(0);
@@ -136,16 +142,21 @@ export function TimelineTracks({ clips, time, onSeek, onEditStart, dispatch, pos
     <header className="timeline-track-header">
       <h2>时间线</h2>
       <div className="timeline-track-tools">
+        <button type="button" className={button} aria-label="撤销" title="撤销" disabled={!canUndo || dragging} onClick={() => history("undo")}>↶</button>
+        <button type="button" className={button} aria-label="重做" title="重做" disabled={!canRedo || dragging} onClick={() => history("redo")}>↷</button>
         <button type="button" className={button} disabled={!canSplit || dragging} title="在播放头切割 (S)" aria-label="在播放头切割" onClick={split}>✂</button>
         <button type="button" className={button} disabled={!selected || selectionLocked || dragging} onClick={remove}>删除</button>
         <button type="button" className={button} aria-pressed={snapping} onClick={() => setSnapping(!snapping)}>吸附</button>
         <label className="timeline-tool">边缘 <select aria-label="边缘操作" value={edgeMode} disabled={dragging} onChange={(event) => setEdgeMode(event.target.value as "trim" | "stretch")}><option value="trim">裁剪 / 恢复</option><option value="stretch">变速拉伸</option></select></label>
         {controls}
       </div>
-      <div className="timeline-zoom">
-        <button type="button" className={button} aria-label="缩小时间线" disabled={dragging || zoom <= 0.5} onClick={() => setZoom((value) => Math.max(0.5, value - 0.25))}>−</button>
-        <input aria-label="时间线缩放" type="range" min={0.5} max={3} step={0.05} value={zoom} disabled={dragging} onChange={(event) => setZoom(Number(event.target.value))} />
-        <button type="button" className={button} aria-label="放大时间线" disabled={dragging || zoom >= 3} onClick={() => setZoom((value) => Math.min(3, value + 0.25))}>＋</button>
+      <div className="timeline-track-actions">
+        <div className="timeline-zoom">
+          <button type="button" className={button} aria-label="缩小时间线" disabled={dragging || zoom <= 0.5} onClick={() => setZoom((value) => Math.max(0.5, value - 0.25))}>−</button>
+          <input aria-label="时间线缩放" type="range" min={0.5} max={3} step={0.05} value={zoom} disabled={dragging} onChange={(event) => setZoom(Number(event.target.value))} />
+          <button type="button" className={button} aria-label="放大时间线" disabled={dragging || zoom >= 3} onClick={() => setZoom((value) => Math.min(3, value + 0.25))}>＋</button>
+        </div>
+        {generationAction}
       </div>
     </header>
     <div className="opentalking-timeline" tabIndex={0} aria-label="可编辑多轨时间线">
