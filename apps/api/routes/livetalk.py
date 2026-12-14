@@ -18,6 +18,8 @@ from opentalking.export_store import create_video_export_from_file
 ROUTE = "/offline-video/livetalk"
 router = APIRouter(prefix=ROUTE, tags=["offline-video"])
 VIDEO_MODELS = {"musetalk", "latentsync"}
+AUDIO_ID_HEADER = "X-LiveTalk-Audio-Id"
+TTS_MODEL_HEADER = "X-LiveTalk-TTS-Model"
 
 
 class SpeechRequest(BaseModel):
@@ -233,7 +235,10 @@ async def generate_audio(body: SpeechRequest, request: Request):
         audio_id = await _create_audio(client, settings, body.text, body.voice_id)
         async with client.stream("GET", "audio/stream", params={"audio_id": audio_id}) as upstream:
             wav = b"".join([chunk async for chunk in _media_chunks(upstream, settings.video_creation_audio_max_bytes)])
-    return Response(wav, media_type="audio/wav")
+    return Response(wav, media_type="audio/wav", headers={
+        AUDIO_ID_HEADER: audio_id,
+        TTS_MODEL_HEADER: settings.livetalk_tts_model,
+    })
 
 
 @router.post("/video")

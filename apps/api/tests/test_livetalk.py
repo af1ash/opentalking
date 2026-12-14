@@ -61,6 +61,8 @@ def test_voice_list_and_audio_use_livetalk_contract(monkeypatch, tmp_path):
         assert api.get(f"{ROUTE}/voices").json()["items"][0]["id"] == VOICE_ID
         audio = api.post(f"{ROUTE}/audio", json={"text": " 测试 ", "voice_id": VOICE_ID})
         assert audio.headers["content-type"] == "audio/wav"
+        assert audio.headers["X-LiveTalk-Audio-Id"] == AUDIO_ID
+        assert audio.headers["X-LiveTalk-TTS-Model"] == "indextts2_5"
         assert audio.content == b"test-wav"
     assert seen == [f"/digital-human/api/{path}" for path in ("voice/retrieve", "audio/create", "audio/stream")]
 

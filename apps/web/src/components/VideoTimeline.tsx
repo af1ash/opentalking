@@ -1,8 +1,9 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useReducer, useRef, useState, type ReactNode } from "react";
 import { TimelineTracks, formatTimelineTime } from "./TimelineTracks";
 import { FRAME, clipEnd, emptyHistory, newClipId, replaceNarration, sourceTime, timelineReducer, type NarrationClip, type TimelineClip, type TimelineSource } from "../lib/timelineEditing";
+import type { LiveTalkAudio } from "../lib/livetalk";
 
-export type NarrationAudio = { id: string; name: string; blob: Blob; playbackRate: number };
+export type NarrationAudio = LiveTalkAudio & { id: string; name: string; playbackRate: number };
 
 export type TimelineEditor = {
   add: (source: TimelineSource) => void;
@@ -176,10 +177,13 @@ export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTim
           const url = URL.createObjectURL(segment.blob);
           created.push(url);
           urls.current.add(url);
-          const source: TimelineSource = { id: newClipId(), kind: "audio", origin: "narration", name: segment.name, url };
+          const source: TimelineSource = {
+            id: segment.audioMetadata.audio_id, kind: "audio", origin: "narration", name: segment.name,
+            url, audioMetadata: segment.audioMetadata,
+          };
           const length = await readDuration(source, signal);
           narration.push({
-            ...source, sourceId: source.id, narrationId: segment.id, track: 2, start: 0, sourceStart: 0, sourceDuration: length,
+            ...source, id: newClipId(), sourceId: source.id, narrationId: segment.id, track: 2, start: 0, sourceStart: 0, sourceDuration: length,
             duration: length / segment.playbackRate, playbackRate: segment.playbackRate,
           });
         }
@@ -307,17 +311,17 @@ export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTim
       <div className="timeline-studio-actions">
         <button type="button" className={button} aria-label="撤销" title="撤销" disabled={!history.past.length} onClick={() => { setPlaying(false); dispatch({ type: "undo" }); }}>↶</button>
         <button type="button" className={button} aria-label="重做" title="重做" disabled={!history.future.length} onClick={() => { setPlaying(false); dispatch({ type: "redo" }); }}>↷</button>
-        <button type="button" className={button} disabled={!duration} onClick={togglePlayback}>{playing ? "暂停预览" : "▶ 预览"}</button>
         {generationAction}
       </div>
     </header>
     <div className="timeline-studio-grid">
       {audioPanel}
       <section className="timeline-studio-card timeline-preview-panel" aria-label="视频预览">
-        <header className="timeline-card-heading">
+        <header className="timeline-card-heading flex-wrap">
           <h2><span className="timeline-heading-icon" aria-hidden="true">▣</span>视频预览</h2>
-          <div className="flex items-center gap-2">
+          <div className="ml-auto flex items-center gap-2">
             {previewControls}
+            <button type="button" className={button} disabled={!duration} onClick={togglePlayback}>{playing ? "暂停预览" : "▶ 预览"}</button>
           </div>
         </header>
         <div ref={canvas} className="timeline-preview-stage">

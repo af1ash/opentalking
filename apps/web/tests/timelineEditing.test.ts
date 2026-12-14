@@ -79,9 +79,10 @@ test("timeline JSON preserves track placement and the shared source of edited cl
   const edited = stretchClip(trimClip(clip, "left", 2), "right", 2);
   const [left, right] = splitClip(edited, 9, "right")!;
   const audio: NarrationClip = {
-    ...clip, id: "narration-clip", sourceId: "audio-source", name: "配音 01", kind: "audio",
+    ...clip, id: "narration-clip", sourceId: "audio-id", name: "配音 01", kind: "audio",
     url: "blob:voice", origin: "narration", narrationId: "line-1",
     track: 2, start: 0, duration: 3, sourceStart: 0, sourceDuration: 3,
+    audioMetadata: { audio_id: "audio-id", voice_id: "voice-id", model_name: "indextts2_5", mime_type: "audio/wav" },
   };
   const timeline = serializeTimeline([left, moveClip(right, 12, 1), audio]);
   assert.ok(!timeline.includes("blob:"));
@@ -101,7 +102,10 @@ test("timeline JSON preserves track placement and the shared source of edited cl
       {
         id: "narration-clip", kind: "audio", track: 2, start: 0, duration: 3,
         source_start: 0, source_end: 3, playback_rate: 1, narration_id: "line-1",
-        source: { id: "audio-source", origin: "narration", name: "配音 01", duration: 3 },
+        source: {
+          id: "audio-id", origin: "narration", name: "配音 01", duration: 3,
+          audio_id: "audio-id", voice_id: "voice-id", model_name: "indextts2_5", mime_type: "audio/wav",
+        },
       },
     ],
   });

@@ -47,7 +47,9 @@ multipart 上传（`multipart/form-data`）。
 
 - 片段的 `id` 标识单次使用，`kind` 区分 `video` 和 `audio`。轨道 `track` 从 0 开始，两条视频轨分别为 0 和 1，音频轨为 2。重叠时使用轨道号较高的视频，同轨取数组中靠后的片段。
 - `start` 和 `duration` 描述片段在时间线上的位置和长度。`source_start` 与 `source_end` 是裁剪后的源区间，`playback_rate` 是相对源素材的播放倍速。源出点等于源入点加上时间线时长乘以倍速。
-- `source` 提供源素材的 `id`、`origin`、`name` 和原始 `duration`。动作素材使用 LiveTalk UUID，已生成的视频使用 OpenTalking 导出 ID，本地素材和配音使用时间线内的引用。`narration_id` 可将配音片段关联到文本卡片。
+- `source` 提供源素材的 `id`、`origin`、`name` 和原始 `duration`。动作和生成配音使用 LiveTalk UUID，已生成的视频使用 OpenTalking 导出 ID，本地素材使用时间线内的引用。生成配音的 `source` 还包含 `audio_id`、`voice_id`、`model_name` 和 `mime_type`，`narration_id` 将片段关联到文本卡片。
+
+`POST /offline-video/livetalk/audio` 返回 WAV，响应头 `X-LiveTalk-Audio-Id` 和 `X-LiveTalk-TTS-Model` 提供生成的音频 UUID 和合成模型。
 
 当前视频合成使用已混合的 WAV。时间线 JSON 随任务保存，源媒体文件独立于 JSON。
 

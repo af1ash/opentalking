@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ApiError } from "../lib/api";
 import { newClipId } from "../lib/timelineEditing";
+import type { LiveTalkAudio } from "../lib/livetalk";
 import type { NarrationAudio, TimelineEditor } from "./VideoTimeline";
 
 type Block = { id: string; text: string; rate: number };
@@ -13,7 +14,7 @@ type Props = {
   voiceSampleUrl?: string;
   settings: ReactNode;
   onTextChange: (text: string) => void;
-  synthesize: (text: string) => Promise<Blob>;
+  synthesize: (text: string) => Promise<LiveTalkAudio>;
   timeline: RefObject<TimelineEditor>;
 };
 
@@ -141,7 +142,7 @@ export function TimelineAudioPanel({
       return;
     }
     void run(id, async () => {
-      const blob = await synthesize(text.trim());
+      const { blob } = await synthesize(text.trim());
       const player = audio.current;
       if (!player || !visible || player.closest("[hidden]")) return;
       timeline.current?.pause();
@@ -160,11 +161,12 @@ export function TimelineAudioPanel({
       for (const block of selection) {
         const index = blocks.indexOf(block);
         if (!block.text.trim()) continue;
+        const generated = await synthesize(block.text.trim());
+        if (!mounted.current) return;
         segments.push({
           id: block.id, name: `${blockNumber(index)} · ${voiceLabel}`, playbackRate: block.rate,
-          blob: await synthesize(block.text.trim()),
+          ...generated,
         });
-        if (!mounted.current) return;
       }
       await timeline.current?.setNarration(segments);
       if (!mounted.current) return;

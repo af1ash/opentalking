@@ -1,11 +1,19 @@
 // Timeline/source coordinate model adapted from omniclip's effect-trim.ts and
 // effect-manager.ts. See third_party/omniclip.LICENSE for the upstream license.
+export type NarrationSourceMetadata = {
+  audio_id: string;
+  voice_id: string;
+  model_name: string;
+  mime_type: string;
+};
+
 export type TimelineSource = {
   id: string;
   name: string;
   url: string;
   kind: "video" | "audio";
   origin: "livetalk_action" | "opentalking_export" | "local_file" | "narration";
+  audioMetadata?: NarrationSourceMetadata;
 };
 export type TimelineClip = TimelineSource & {
   sourceId: string;
@@ -51,6 +59,7 @@ export function serializeTimeline(clips: readonly TimelineClip[]): string {
         origin: clip.origin,
         name: clip.name,
         duration: clip.sourceDuration,
+        ...clip.audioMetadata,
       },
     })),
   });

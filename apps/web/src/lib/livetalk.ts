@@ -1,5 +1,5 @@
-import { apiGet, apiPostBlob, apiPostForm, buildApiUrl, type ExportVideoItem } from "./api";
-import type { TimelineSource } from "./timelineEditing";
+import { apiGet, apiPostForm, apiPostResponse, buildApiUrl, type ExportVideoItem } from "./api";
+import type { NarrationSourceMetadata, TimelineSource } from "./timelineEditing";
 
 const route = "/offline-video/livetalk";
 
@@ -24,8 +24,18 @@ export async function getLiveTalkVoices(): Promise<LiveTalkVoice[]> {
   return result.items;
 }
 
-export function synthesizeLiveTalkAudio(text: string, voiceId: string): Promise<Blob> {
-  return apiPostBlob(`${route}/audio`, { text, voice_id: voiceId });
+export type LiveTalkAudio = { blob: Blob; audioMetadata: NarrationSourceMetadata };
+
+export async function synthesizeLiveTalkAudio(text: string, voiceId: string): Promise<LiveTalkAudio> {
+  const response = await apiPostResponse(`${route}/audio`, { text, voice_id: voiceId });
+  const audioId = response.headers.get("X-LiveTalk-Audio-Id");
+  const modelName = response.headers.get("X-LiveTalk-TTS-Model");
+  if (!audioId || !modelName) throw new Error("LiveTalk 音频响应缺少素材记录。");
+  const blob = await response.blob();
+  return {
+    blob,
+    audioMetadata: { audio_id: audioId, voice_id: voiceId, model_name: modelName, mime_type: blob.type },
+  };
 }
 
 export function createLiveTalkVideo(input: {

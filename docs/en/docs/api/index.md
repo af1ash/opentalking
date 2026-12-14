@@ -48,7 +48,9 @@ The timeline object contains `version: 1`, `time_unit: "seconds"`, the editing f
 
 - Each clip has its own `id` and a `kind` of `video` or `audio`. Video tracks are 0 and 1, and the audio track is 2. Overlapping video clips favor the higher track and then the later array entry.
 - The `start` and `duration` fields describe the clip's position and length on the timeline. The trimmed source range is `source_start` to `source_end`, and `playback_rate` is the multiplier relative to the source. The source out point equals the source in point plus timeline duration multiplied by playback rate.
-- The `source` object includes the asset's `id`, `origin`, `name`, and original `duration`. Action clips use a LiveTalk UUID, generated videos use an OpenTalking export ID, and local imports and narration use timeline-scoped references. The optional `narration_id` links a clip to its text card.
+- The `source` object includes the asset's `id`, `origin`, `name`, and original `duration`. Actions and generated narration use LiveTalk UUIDs, generated videos use OpenTalking export IDs, and local imports use timeline-scoped references. Generated narration also records `audio_id`, `voice_id`, `model_name`, and `mime_type` in `source`. The `narration_id` field links it to its text card.
+
+`POST /offline-video/livetalk/audio` returns WAV with the audio UUID and model in the `X-LiveTalk-Audio-Id` and `X-LiveTalk-TTS-Model` response headers.
 
 Video generation currently uses the mixed WAV. The timeline JSON is stored with the job, and source media files are separate from the JSON.
 

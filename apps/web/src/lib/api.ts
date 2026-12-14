@@ -92,13 +92,18 @@ export async function apiGetWithHeaders<T>(path: string, headers: Record<string,
   return r.json() as Promise<T>;
 }
 
-export async function apiPost<T>(path: string, body?: unknown): Promise<T> {
+export async function apiPostResponse(path: string, body?: unknown): Promise<Response> {
   const r = await fetch(buildApiUrl(path), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   await throwIfNotOk(r);
+  return r;
+}
+
+export async function apiPost<T>(path: string, body?: unknown): Promise<T> {
+  const r = await apiPostResponse(path, body);
   return r.json() as Promise<T>;
 }
 
@@ -127,12 +132,7 @@ export async function apiPut<T, B = unknown>(path: string, body?: B): Promise<T>
 }
 
 export async function apiPostBlob(path: string, body?: unknown): Promise<Blob> {
-  const r = await fetch(buildApiUrl(path), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  await throwIfNotOk(r);
+  const r = await apiPostResponse(path, body);
   return r.blob();
 }
 
