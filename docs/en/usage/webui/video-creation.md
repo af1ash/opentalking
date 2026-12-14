@@ -4,7 +4,7 @@ Video Creation generates a downloadable narrated digital-human video. It differs
 
 ## Timeline editing
 
-Open the timeline workspace (“时间线制作”) and select an avatar. Click action names in the avatar’s library to append them to the selected video track in sequence. You can also import a local action video.
+Open the Offline Video Production workspace (“离线视频制作”) and select an avatar. Click action names in the avatar’s library to append them to the selected video track in sequence. You can also import a local action video.
 
 Enter narration, select a voice, and click “生成口播并加入音轨” to append the generated speech to the audio track. Click “播放时间线” to preview the actions and narration together. Drag the playhead to seek or move clips to align an action with a spoken phrase. Action videos play muted.
 
@@ -106,9 +106,9 @@ Check provider credentials, voice id, and network access. Cloud TTS failures hap
 
 Read the page error first, then inspect API logs. If generation succeeded but playback fails, confirm that the browser supports the returned video codec.
 
-## Timeline workspace
+## Offline Video Production workspace
 
-The new **时间线制作** (Timeline) tab keeps the original Video Creation workspace available. Use the avatar picker on the left to select an avatar and refresh its avatar media library. The server discovers videos in the avatar's `actions/`, `motions/`, `videos/`, and `source/` directories, along with its existing preview video. Local imports remain in the current page and are not uploaded.
+The new **离线视频制作** (Offline Video Production) tab keeps the original Video Creation workspace available. Use the avatar picker on the left to select an avatar and refresh its avatar media library. The server discovers videos in the avatar's `actions/`, `motions/`, `videos/`, and `source/` directories, along with its existing preview video. Local imports remain in the current page and are not uploaded.
 
 The center uses a unified canvas for composition and timeline playback, with shared playback controls and tabs for composition and timeline settings; generation settings and buttons move to the right. Select an action, choose its target video track, then click the available asset to add it. Synthesized narration previews, dialogue previews, uploaded audio, and completed generation results become available for the timeline. Audio can also be imported directly.
 

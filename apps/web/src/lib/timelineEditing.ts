@@ -13,6 +13,7 @@ export type TimelineClip = TimelineSource & {
   sourceStart: number;
   sourceDuration: number;
   playbackRate: number;
+  narrationId?: string;
 };
 let clipSerial = 0;
 export function newClipId(): string {
@@ -59,6 +60,41 @@ export function splitClip(clip: TimelineClip, time: number, rightId: string): [T
     { ...clip, duration: leftDuration },
     { ...clip, id: rightId, start: cut, sourceStart: clip.sourceStart + leftDuration * clip.playbackRate, duration: clip.duration - leftDuration },
   ];
+}
+
+export type NarrationClip = TimelineClip & { narrationId: string };
+
+export function replaceNarration(clips: TimelineClip[], narration: NarrationClip[]): TimelineClip[] {
+  const ids = new Set(narration.map((clip) => clip.narrationId));
+  const existing = clips.filter((clip) => clip.narrationId && ids.has(clip.narrationId))
+    .sort((left, right) => left.start - right.start);
+  let start = existing.length
+    ? existing[0].start
+    : Math.max(0, ...clips.filter((clip) => clip.kind === "audio").map(clipEnd));
+
+  const generated = narration.map((clip) => {
+    const previous = existing.find((item) => item.narrationId === clip.narrationId);
+    const placed = { ...clip, id: previous?.id ?? clip.id, start };
+    start = clipEnd(placed);
+    return placed;
+  });
+
+  const untouched = clips.filter((clip) => !clip.narrationId || !ids.has(clip.narrationId));
+  if (!existing.length) return [...untouched, ...generated];
+
+  // Keep consecutive narration contiguous when the replacement has a different duration.
+  let boundary = Math.max(...existing.map(clipEnd));
+  const offset = start - boundary;
+  const shifted = new Map<string, TimelineClip>();
+  const following = untouched.filter((clip) => clip.narrationId && clip.start >= boundary - 1e-8)
+    .sort((left, right) => left.start - right.start);
+  for (const clip of following) {
+    if (Math.abs(clip.start - boundary) >= 1e-8) break;
+    shifted.set(clip.id, { ...clip, start: clip.start + offset });
+    boundary = clipEnd(clip);
+  }
+
+  return [...untouched.map((clip) => shifted.get(clip.id) ?? clip), ...generated];
 }
 
 export function snapStart(clip: TimelineClip, start: number, clips: TimelineClip[], playhead: number, track: number, threshold: number): number {

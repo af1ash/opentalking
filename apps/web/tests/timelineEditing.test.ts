@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  FRAME, clipEnd, emptyHistory, moveClip, snapStart, sourceTime, splitClip,
-  stretchClip, timelineReducer, trimClip, type TimelineClip,
+  FRAME, clipEnd, emptyHistory, moveClip, replaceNarration, snapStart, sourceTime, splitClip,
+  stretchClip, timelineReducer, trimClip, type NarrationClip, type TimelineClip,
 } from "../src/lib/timelineEditing";
 
 const clip: TimelineClip = {
@@ -99,4 +99,24 @@ test("a drag commits one history step; cancel/no-op preserves redo; new edits cl
   state = timelineReducer(state, { type: "undo" });
   state = timelineReducer(state, { type: "edit", update: () => [] });
   assert.equal(state.future.length, 0);
+});
+
+test("generated narration follows card order and regenerating replaces the previous clip", () => {
+  const imported: TimelineClip = { ...clip, id: "imported", kind: "audio", start: 0, track: 2, duration: 2 };
+  const first: NarrationClip = { ...imported, id: "first", narrationId: "a", duration: 3 };
+  const second: NarrationClip = { ...imported, id: "second", narrationId: "b", duration: 1 };
+  const added = replaceNarration([clip, imported], [first, second]);
+  assert.deepEqual(added.slice(2).map((item) => [item.id, item.start]), [["first", 2], ["second", 5]]);
+
+  const reordered = replaceNarration(added, [second, first]);
+  assert.deepEqual(reordered.slice(2).map((item) => [item.id, item.start]), [["second", 2], ["first", 3]]);
+  const replaced = replaceNarration(reordered, [{ ...first, id: "fresh", url: "/fresh.wav", duration: 2 }]);
+  assert.deepEqual(replaced.slice(0, 2), [clip, imported]);
+  assert.deepEqual(replaced.filter((item) => item.narrationId === "a").map((item) => [item.id, item.start, item.url, item.duration]), [
+    ["first", 3, "/fresh.wav", 2],
+  ]);
+
+  const expanded = replaceNarration(added, [{ ...first, duration: 4 }]);
+  assert.equal(expanded.find((item) => item.narrationId === "b")?.start, 6);
+  assert.deepEqual(expanded.slice(0, 2), [clip, imported]);
 });

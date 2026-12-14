@@ -1,7 +1,7 @@
 import { Timeline, type TimelineState } from "@xzdarcy/react-timeline-editor";
 import "@xzdarcy/react-timeline-editor/dist/react-timeline-editor.css";
 import "./TimelineTracks.css";
-import { useEffect, useRef, useState, type KeyboardEvent, type ComponentProps } from "react";
+import { memo, useEffect, useRef, useState, type KeyboardEvent, type ComponentProps, type ReactNode } from "react";
 import {
   FRAME, clipEnd, frameTime, newClipId, moveClip, splitClip, stretchClip, trimClip,
   type TimelineAction, type TimelineClip,
@@ -13,38 +13,79 @@ type Props = {
   onSeek: (time: number) => void;
   onEditStart: () => void;
   dispatch: (action: TimelineAction) => void;
-  canUndo: boolean;
-  canRedo: boolean;
+  posters: Record<string, string>;
+  waveforms: Record<string, number[]>;
+  showSecondVideo: boolean;
+  locked: number[];
+  onToggleLock: (track: number) => void;
+  controls: ReactNode;
+  children: ReactNode;
 };
-const button = "rounded border border-slate-200 bg-white px-2 py-1 text-xs hover:border-cyan-500 disabled:opacity-40";
+const button = "timeline-button";
+const trackNames = ["人物动作", "视频 2", "配音音频"];
 
-export function TimelineTracks({ clips, time, onSeek, onEditStart, dispatch, canUndo, canRedo }: Props) {
+export function formatTimelineTime(value: number) {
+  const seconds = Math.floor(value + 1e-6);
+  const minutes = Math.floor(seconds / 60);
+  return `${String(minutes).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+const ClipArtwork = memo(function ClipArtwork({ clip, poster, peaks }: { clip: TimelineClip; poster?: string; peaks?: number[] }) {
+  if (clip.kind === "video") return <div aria-hidden="true" className="timeline-filmstrip" style={poster ? { backgroundImage: `url("${poster}")` } : undefined} />;
+  if (!peaks?.length) return null;
+  return <canvas aria-hidden="true" className="timeline-waveform" width={384} height={32} ref={(canvas) => {
+    const context = canvas?.getContext("2d");
+    if (!context || !canvas) return;
+    const start = clip.sourceStart / clip.sourceDuration;
+    const span = clip.duration * clip.playbackRate / clip.sourceDuration;
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    context.fillStyle = "#047857";
+    for (let x = 0; x < canvas.width; x += 2) {
+      const index = Math.min(peaks.length - 1, Math.floor((start + x / canvas.width * span) * peaks.length));
+      const height = Math.max(1, peaks[index] * canvas.height);
+      context.fillRect(x, (canvas.height - height) / 2, 1, height);
+    }
+  }} />;
+});
+
+export function TimelineTracks({ clips, time, onSeek, onEditStart, dispatch, posters, waveforms, showSecondVideo, locked, onToggleLock, controls, children }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [pixelsPerSecond, setPixelsPerSecond] = useState(32);
+  const [zoom, setZoom] = useState(1);
+  const [viewportWidth, setViewportWidth] = useState(0);
+  const viewport = useRef<HTMLDivElement>(null);
   const [snapping, setSnapping] = useState(true);
   const [edgeMode, setEdgeMode] = useState<"trim" | "stretch">("trim");
   const [dragging, setDragging] = useState(false);
   const editor = useRef<TimelineState>(null);
   const resizeSide = useRef<"left" | "right" | null>(null);
   useEffect(() => { editor.current?.setTime(time); }, [time]);
+  useEffect(() => {
+    const element = viewport.current;
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => setViewportWidth(entry.contentRect.width));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
   const selected = clips.find((clip) => clip.id === selectedId);
   const duration = Math.max(0, ...clips.map(clipEnd));
-  const splitTarget = selected ?? clips.find((clip) => time > clip.start && time < clipEnd(clip));
-  const canSplit = splitTarget && time - splitTarget.start >= FRAME - 1e-8 && clipEnd(splitTarget) - time >= FRAME - 1e-8;
+  const tracks = showSecondVideo || clips.some((clip) => clip.track === 1) ? [2, 0, 1] : [2, 0];
+  const selectionLocked = Boolean(selected && locked.includes(selected.track));
+  const splitTarget = selected ?? clips.find((clip) => !locked.includes(clip.track) && time > clip.start && time < clipEnd(clip));
+  const canSplit = splitTarget && !locked.includes(splitTarget.track) && time - splitTarget.start >= FRAME - 1e-8 && clipEnd(splitTarget) - time >= FRAME - 1e-8;
 
   function edit(update: (current: TimelineClip[]) => TimelineClip[]) {
     onEditStart();
     dispatch({ type: "edit", update });
   }
   function split() {
-    if (!splitTarget) return;
+    if (!splitTarget || !canSplit) return;
     const parts = splitClip(splitTarget, time, newClipId());
     if (!parts) return;
     edit((current) => current.flatMap((clip) => clip.id === splitTarget.id ? parts : [clip]));
     setSelectedId(parts[1].id);
   }
   function remove() {
-    if (!selected) return;
+    if (!selected || selectionLocked) return;
     edit((current) => current.filter((clip) => clip.id !== selected.id));
     setSelectedId(null);
   }
@@ -56,13 +97,14 @@ export function TimelineTracks({ clips, time, onSeek, onEditStart, dispatch, can
     const side = resizeSide.current;
     dispatch({ type: "edit", update: current => current.map(clip => {
       const location = locations.get(clip.id);
-      if (!location) return clip;
+      if (!location || locked.includes(clip.track)) return clip;
       const { action, track } = location;
       if (side) {
         const delta = side === "left" ? action.start - clip.start : action.end - clipEnd(clip);
         return edgeMode === "stretch" ? stretchClip(clip, side, delta) : trimClip(clip, side, delta);
       }
-      return moveClip(clip, action.start, clip.kind === "audio" ? 2 : track === 2 ? clip.track : track);
+      const target = clip.kind === "audio" ? 2 : track === 2 ? clip.track : track;
+      return locked.includes(target) ? clip : moveClip(clip, action.start, target);
     }) });
     resizeSide.current = null; setDragging(false);
   }
@@ -77,7 +119,7 @@ export function TimelineTracks({ clips, time, onSeek, onEditStart, dispatch, can
       event.preventDefault(); remove();
     } else if (event.key.toLowerCase() === "s" && !event.ctrlKey && !event.metaKey && !event.altKey) {
       event.preventDefault(); split();
-    } else if (selected && ["ArrowLeft", "ArrowRight"].includes(event.key)) {
+    } else if (selected && !selectionLocked && ["ArrowLeft", "ArrowRight"].includes(event.key)) {
       event.preventDefault();
       const delta = (event.key === "ArrowLeft" ? -1 : 1) * (event.shiftKey ? 1 : FRAME);
       const side = (event.target as HTMLElement).dataset.edge as "left" | "right" | undefined;
@@ -86,49 +128,69 @@ export function TimelineTracks({ clips, time, onSeek, onEditStart, dispatch, can
     }
   }
 
-  return <div className="space-y-3" onKeyDown={keyDown}>
-    <div className="flex flex-wrap items-center gap-2">
-      <button type="button" className={button} disabled={!canUndo || dragging} onClick={() => history("undo")}>撤销</button>
-      <button type="button" className={button} disabled={!canRedo || dragging} onClick={() => history("redo")}>重做</button>
-      <button type="button" className={button} disabled={!canSplit || dragging} onClick={split}>在播放头切割 (S)</button>
-      <button type="button" className={button} disabled={!selected || dragging} onClick={remove}>删除片段</button>
-      <label className="text-xs">边缘操作 <select aria-label="边缘操作" value={edgeMode} disabled={dragging} onChange={(event) => setEdgeMode(event.target.value as "trim" | "stretch")} className="rounded border p-1"><option value="trim">裁剪 / 恢复素材</option><option value="stretch">变速拉伸</option></select></label>
-      <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={snapping} onChange={(event) => setSnapping(event.target.checked)} />吸附</label>
-      <label className="flex items-center gap-1 text-xs">缩放<input aria-label="时间线缩放" type="range" min={8} max={160} step={4} value={pixelsPerSecond} disabled={dragging} onChange={(event) => setPixelsPerSecond(Number(event.target.value))} className="w-24" /></label>
-    </div>
-    <p className="text-xs text-slate-500">拖动片段移动，拖动两端裁剪或变速拉伸；点击标尺或拖动播放头定位。选择片段后可切割、删除或使用方向键微调。</p>
-    <div className="opentalking-timeline flex min-w-0 overflow-hidden rounded-lg border border-slate-200" tabIndex={0} aria-label="可编辑多轨时间线">
-      <div className="shrink-0 bg-slate-100 text-xs font-semibold text-slate-600" style={{ width: 72 }}>
-        <div className="h-[42px] px-2 pt-2 text-[10px]">30 fps</div>
-        {["视频 1", "视频 2", "音频"].map(label => <div key={label} className="flex h-16 items-center border-t border-slate-200 px-2">{label}</div>)}
+  const scale = 2;
+  const visibleSeconds = Math.max(18, duration);
+  const scaleWidth = Math.max(42, (viewportWidth - 20) * scale / visibleSeconds * zoom);
+
+  return <section className="timeline-studio-card timeline-track-panel" onKeyDown={keyDown} aria-label="时间线">
+    <header className="timeline-track-header">
+      <h2>时间线</h2>
+      <div className="timeline-track-tools">
+        <button type="button" className={button} disabled={!canSplit || dragging} title="在播放头切割 (S)" aria-label="在播放头切割" onClick={split}>✂</button>
+        <button type="button" className={button} disabled={!selected || selectionLocked || dragging} onClick={remove}>删除</button>
+        <button type="button" className={button} aria-pressed={snapping} onClick={() => setSnapping(!snapping)}>吸附</button>
+        <label className="timeline-tool">边缘 <select aria-label="边缘操作" value={edgeMode} disabled={dragging} onChange={(event) => setEdgeMode(event.target.value as "trim" | "stretch")}><option value="trim">裁剪 / 恢复</option><option value="stretch">变速拉伸</option></select></label>
+        {controls}
       </div>
-      <Timeline ref={editor} style={{ width: "100%", height: 250, minWidth: 0 }}
-        editorData={[0, 1, 2].map(track => ({ id: String(track), actions: clips.filter(clip => clip.track === track).map(clip => ({ id: clip.id, start: clip.start, end: clipEnd(clip), effectId: clip.kind, selected: clip.id === selectedId })) }))}
-        effects={{ video: { id: "video", name: "视频" }, audio: { id: "audio", name: "音频" } }}
-        rowHeight={64} scale={1} scaleWidth={pixelsPerSecond} scaleSplitCount={30}
-        minScaleCount={Math.ceil(Math.max(30, duration + 10))} startLeft={0} gridSnap={snapping} dragLine={snapping} autoScroll
-        onActionMoveStart={({ action }) => begin(null, action.id)}
-        onActionResizeStart={({ action, dir }) => begin(dir, action.id)}
-        onActionMoveEnd={() => setDragging(false)}
-        onActionResizeEnd={() => setDragging(false)}
-        onChange={update}
-        onClickAction={(_, { action }) => setSelectedId(action.id)}
-        onClickRow={(_, { time: next }) => onSeek(Math.max(0, Math.min(duration, frameTime(next))))}
-        onClickTimeArea={next => { onSeek(Math.max(0, Math.min(duration, frameTime(next)))); return false; }}
-        onCursorDragStart={onEditStart}
-        onCursorDrag={next => onSeek(Math.max(0, Math.min(duration, frameTime(next))))}
-        getScaleRender={value => <span>{value}s</span>}
-        getActionRender={action => {
-          const clip = clips.find(item => item.id === action.id);
-          return clip ? <div className={`h-full overflow-hidden rounded px-3 py-2 text-xs text-white ${clip.kind === "audio" ? "bg-emerald-600" : "bg-cyan-700"}`} title={clip.name}><div className="truncate">{clip.name}</div><span className="text-[10px] opacity-80">{clip.duration.toFixed(2)}s · {clip.playbackRate.toFixed(2)}×</span></div> : null;
-        }}
-      />
+      <div className="timeline-zoom">
+        <button type="button" className={button} aria-label="缩小时间线" disabled={dragging || zoom <= 0.5} onClick={() => setZoom((value) => Math.max(0.5, value - 0.25))}>−</button>
+        <input aria-label="时间线缩放" type="range" min={0.5} max={3} step={0.05} value={zoom} disabled={dragging} onChange={(event) => setZoom(Number(event.target.value))} />
+        <button type="button" className={button} aria-label="放大时间线" disabled={dragging || zoom >= 3} onClick={() => setZoom((value) => Math.min(3, value + 0.25))}>＋</button>
+      </div>
+    </header>
+    <div className="opentalking-timeline" tabIndex={0} aria-label="可编辑多轨时间线">
+      <div className="timeline-track-labels">
+        <div className="timeline-ruler-label">30 fps</div>
+        {tracks.map((track) => <div className="timeline-track-label" key={track}>
+          <span aria-hidden="true" className={track === 2 ? "text-emerald-700" : "text-cyan-700"}>{track === 2 ? "▥" : "▣"}</span>
+          <span>{trackNames[track]}</span>
+          <button type="button" className={button} aria-pressed={locked.includes(track)} title={locked.includes(track) ? "解锁轨道" : "锁定轨道"} aria-label={(locked.includes(track) ? "解锁" : "锁定") + trackNames[track]} disabled={dragging} onClick={() => onToggleLock(track)}>{locked.includes(track) ? "解锁" : "锁定"}</button>
+        </div>)}
+      </div>
+      <div ref={viewport} className="min-w-0 flex-1">
+        <Timeline ref={editor} style={{ width: "100%", height: 56 + 66 * tracks.length, minWidth: 0 }}
+          editorData={tracks.map(track => ({ id: String(track), actions: clips.filter(clip => clip.track === track).map(clip => ({ id: clip.id, start: clip.start, end: clipEnd(clip), effectId: clip.kind, selected: clip.id === selectedId, movable: !locked.includes(track), flexible: !locked.includes(track) })) }))}
+          effects={{ video: { id: "video", name: "视频" }, audio: { id: "audio", name: "音频" } }}
+          rowHeight={66} scale={scale} scaleWidth={scaleWidth} scaleSplitCount={60}
+          minScaleCount={Math.ceil((visibleSeconds + scale) / scale)} startLeft={10} gridSnap={snapping} dragLine={snapping} autoScroll
+          onActionMoveStart={({ action }) => begin(null, action.id)}
+          onActionResizeStart={({ action, dir }) => begin(dir, action.id)}
+          onActionMoveEnd={() => setDragging(false)}
+          onActionResizeEnd={() => setDragging(false)}
+          onChange={update}
+          onClickAction={(_, { action }) => setSelectedId(action.id)}
+          onClickRow={(_, { time: next }) => onSeek(Math.max(0, Math.min(duration, frameTime(next))))}
+          onClickTimeArea={next => { onSeek(Math.max(0, Math.min(duration, frameTime(next)))); return false; }}
+          onCursorDragStart={onEditStart}
+          onCursorDrag={next => onSeek(Math.max(0, Math.min(duration, frameTime(next))))}
+          getScaleRender={value => <span>{formatTimelineTime(value)}</span>}
+          getActionRender={action => {
+            const clip = clips.find(item => item.id === action.id);
+            return clip ? <div className={`timeline-clip timeline-clip-${clip.kind}`} title={`${clip.name} · ${clip.duration.toFixed(2)}s · ${clip.playbackRate.toFixed(2)}×`}>
+              <div className="timeline-clip-name">{clip.name}</div>
+              <ClipArtwork clip={clip} poster={posters[clip.url]} peaks={waveforms[clip.url]} />
+            </div> : null;
+          }}
+        />
+      </div>
     </div>
-    {selected && <div className="flex flex-wrap items-center gap-3 rounded border border-slate-200 bg-slate-50 p-3 text-xs">
+    {!clips.length && <p className="timeline-empty">生成或导入音频，再从动作素材添加视频片段。</p>}
+    {selected && <div className="timeline-inspector">
       <span className="max-w-40 truncate font-semibold">{selected.name}</span>
-      <label>开始(秒) <input aria-label="选中片段开始时间" type="number" min={0} step={FRAME} value={Number(selected.start.toFixed(3))} className="w-20 rounded border p-1" onChange={(event) => { const value = Number(event.target.value); if (Number.isFinite(value)) edit((current) => current.map((clip) => clip.id === selected.id ? moveClip(clip, value, clip.track) : clip)); }} /></label>
-      {selected.kind === "video" && <label>轨道 <select aria-label="选中片段轨道" value={selected.track} onChange={event => { const track = Number(event.target.value); edit(current => current.map(clip => clip.id === selected.id ? moveClip(clip, clip.start, track) : clip)); }} className="rounded border p-1"><option value={0}>视频 1</option><option value={1}>视频 2</option></select></label>}
+      <label>开始(秒) <input aria-label="选中片段开始时间" type="number" disabled={selectionLocked} min={0} step={FRAME} value={Number(selected.start.toFixed(3))} className="w-20 rounded border p-1" onChange={(event) => { const value = Number(event.target.value); if (Number.isFinite(value)) edit((current) => current.map((clip) => clip.id === selected.id ? moveClip(clip, value, clip.track) : clip)); }} /></label>
+      {selected.kind === "video" && <label>轨道 <select aria-label="选中片段轨道" value={selected.track} disabled={selectionLocked} onChange={event => { const track = Number(event.target.value); edit(current => current.map(clip => clip.id === selected.id ? moveClip(clip, clip.start, track) : clip)); }} className="rounded border p-1"><option value={0} disabled={locked.includes(0)}>人物动作</option><option value={1} disabled={locked.includes(1)}>视频 2</option></select></label>}
       <span>源入点 {selected.sourceStart.toFixed(2)}s</span><span>时长 {selected.duration.toFixed(2)}s</span><span>速度 {selected.playbackRate.toFixed(2)}×</span>
     </div>}
-  </div>;
+    <div className="timeline-track-status">{children}</div>
+  </section>;
 }

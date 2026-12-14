@@ -305,3 +305,40 @@ omnirt models
 需要 HTTP 服务时按 OmniRT 文档安装 `.[server]`；需要真实 runtime 时按具体模型安装 `.[runtime]`、`.[wav2lip-cuda]`、`.[quicktalk-cuda]`、`.[fasterliveportrait]` 等 extra。OpenTalking 侧只依赖 OmniRT 暴露的 endpoint、模型列表和 audio2video WebSocket 协议。
 
 跨仓修改要分别报告两个仓库的状态、验证命令和未验证原因。
+
+
+# Coding and Testing Rules
+
+## Development Principles
+- Focus only on the requested functionality.
+- Avoid unnecessary refactoring or unrelated changes.
+- Do not add tests unless explicitly requested or necessary.
+- Prefer minimal code changes.
+
+## Testing Policy
+
+1. Do not automatically run the entire test suite after every code change.
+2. First inspect the affected code and identify the minimum relevant tests.
+3. Run only targeted tests related to the modified functionality.
+4. Do not run integration tests, E2E tests, performance tests, or GPU tests unless explicitly requested.
+5. Do not run the same test repeatedly without making a meaningful code change.
+6. If a test fails, analyze the root cause before deciding whether to modify code.
+7. Do not fix unrelated test failures.
+8. If the environment is missing dependencies, report the issue instead of repeatedly attempting installation.
+
+## Execution Limits
+
+- Run at most one targeted test pass by default.
+- If the targeted test fails, make at most one corrective change and one additional test pass.
+- Stop if the second test pass still fails.
+- Do not automatically expand testing to the entire project.
+
+## Final Report
+
+Report:
+- Files modified
+- Main changes
+- Tests executed
+- Test results
+- Untested areas and potential risks
+

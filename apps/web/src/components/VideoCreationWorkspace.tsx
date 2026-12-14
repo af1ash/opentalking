@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { AvatarActionLibrary } from "./AvatarActionLibrary";
 import { VideoTimeline, type TimelineEditor } from "./VideoTimeline";
+import { TimelineAudioPanel } from "./TimelineAudioPanel";
 import { BailianVoiceClone } from "./BailianVoiceClone";
 import type { FasterLivePortraitConfig } from "./SettingsPanel";
 import {
@@ -485,8 +486,7 @@ export function VideoCreationWorkspace({
 }: VideoCreationWorkspaceProps) {
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
   const timeline = useRef<TimelineEditor>(null);
-  const [videoSettingsOpen, setVideoSettingsOpen] = useState(false);
-  const audioPanel = timelineMode && !videoSettingsOpen;
+  const videoSettings = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (!avatarPickerOpen) return;
     const close = (event: KeyboardEvent) => { if (event.key === "Escape") setAvatarPickerOpen(false); };
@@ -555,9 +555,12 @@ export function VideoCreationWorkspace({
   const isReferenceVideoMode = !videoCreationState.referenceDisabled && creationMode === "reference_video";
   const duoDialogAvailable = !videoCreationState.duoDisabled && !isReferenceVideoMode && effectiveModel === "quicktalk" && selectedAvatar?.person_mode === "double" && Boolean(selectedAvatar?.duo_dialog);
   const duoDialogSelected = duoDialogAvailable && audioSource === "duo_dialog";
-  const canPreviewTts = !isReferenceVideoMode && audioSource !== "upload" && !duoDialogSelected;
+  const timelineSpeechVisible = timelineMode && !isReferenceVideoMode && audioSource === "tts_text";
   const showIndexTTSControls = !isReferenceVideoMode && audioSource !== "upload" && audioSource !== "duo_dialog" && INDEXTTS_PROVIDER_SET.has(ttsProvider);
-  const effectiveIndexTTSConfig = showIndexTTSControls ? buildIndexTTSQualityConfig(indexTTSRequestConfig(indexttsConfig)) : undefined;
+  const effectiveIndexTTSConfig = useMemo(
+    () => showIndexTTSControls ? buildIndexTTSQualityConfig(indexTTSRequestConfig(indexttsConfig)) : undefined,
+    [indexttsConfig, showIndexTTSControls],
+  );
   const showIndexTTSEmotionStrength = indexttsConfig.emotion_mode !== "voice";
   const availableAudioSourceOptions = useMemo(
     () => duoDialogAvailable ? [UPLOAD_AUDIO_SOURCE_OPTION, DUO_DIALOG_AUDIO_SOURCE_OPTION] : AUDIO_SOURCE_OPTIONS,
@@ -675,6 +678,7 @@ export function VideoCreationWorkspace({
 
   useEffect(() => {
     return () => {
+      ttsPreviewAudioRef.current?.pause();
       if (ttsPreviewUrlRef.current) {
         URL.revokeObjectURL(ttsPreviewUrlRef.current);
         ttsPreviewUrlRef.current = null;
@@ -834,11 +838,24 @@ export function VideoCreationWorkspace({
     }));
   }, [voiceCatalog]);
 
+  const synthesizeSpeech = useCallback((previewText: string) => {
+    const voice = ttsProvider === "edge" ? edgeVoice : ttsProvider === "sambert" || ttsProvider === "openai_compatible" ? "" : qwenVoice;
+    if (ttsProvider !== "edge" && ttsProvider !== "sambert" && ttsProvider !== "openai_compatible" && !voice.trim()) {
+      throw new Error("当前模型没有可用音色，请先复刻音色或切换模型。");
+    }
+    if (showIndexTTSControls && indexttsConfig.emotion_mode === "audio" && !indexttsEmotionAudioFile) {
+      throw new Error("请先上传 IndexTTS 情绪音频。");
+    }
+    return requestTTSPreview(buildTTSPreviewPayload({
+      text: previewText, voice, provider: ttsProvider, model: qwenModel,
+      indexttsConfig: effectiveIndexTTSConfig, indexttsEmotionAudioFile,
+    }));
+  }, [edgeVoice, effectiveIndexTTSConfig, indexttsConfig.emotion_mode, indexttsEmotionAudioFile, qwenModel, qwenVoice, showIndexTTSControls, ttsProvider]);
+
   const handlePreviewTts = useCallback(async () => {
-    const editor = timeline.current;
     async function receiveAudio(blob: Blob, name: string, notice: string) {
       if (timelineMode) {
-        editor?.addBlob(blob, name, "audio");
+        timeline.current?.addBlob(blob, name, "audio");
         return;
       }
       if (ttsPreviewUrlRef.current) URL.revokeObjectURL(ttsPreviewUrlRef.current);
@@ -874,36 +891,18 @@ export function VideoCreationWorkspace({
       onNotify?.("请输入要试听的口播文本。", "info");
       return;
     }
-    const voice = ttsProvider === "edge" ? edgeVoice : ttsProvider === "sambert" || ttsProvider === "openai_compatible" ? "" : qwenVoice;
-    if (ttsProvider !== "edge" && ttsProvider !== "sambert" && ttsProvider !== "openai_compatible" && !voice.trim()) {
-      onNotify?.("当前模型没有可用音色，请先复刻音色或切换模型。", "info");
-      return;
-    }
-    if (showIndexTTSControls && indexttsConfig.emotion_mode === "audio" && !indexttsEmotionAudioFile) {
-      onNotify?.("请先上传 IndexTTS 情绪音频。", "info");
-      return;
-    }
     setTtsPreviewing(true);
     try {
-      const blob = await requestTTSPreview(
-        buildTTSPreviewPayload({
-          text: previewText,
-          voice,
-          provider: ttsProvider,
-          model: qwenModel,
-          indexttsConfig: effectiveIndexTTSConfig,
-          indexttsEmotionAudioFile,
-        }),
-      );
+      const blob = await synthesizeSpeech(previewText);
       await receiveAudio(blob, "口播 · " + previewText.slice(0, 18), "正在播放试听音频。");
     } catch (error) {
       console.warn("video creation tts preview failed", error);
-      const detail = error instanceof ApiError ? error.detail : null;
+      const detail = error instanceof ApiError ? error.detail : error instanceof Error ? error.message : null;
       onNotify?.(detail ? `试听失败：${detail}` : "试听失败，请确认音色、模型和后端密钥配置。", "error");
     } finally {
       setTtsPreviewing(false);
     }
-  }, [duoDialogGapMs, duoDialogLines, duoDialogSelected, duoDialogSpeakers, edgeVoice, effectiveIndexTTSConfig, indexttsConfig.emotion_mode, indexttsEmotionAudioFile, onNotify, qwenModel, qwenVoice, showIndexTTSControls, text, ttsProvider, timelineMode]);
+  }, [duoDialogGapMs, duoDialogLines, duoDialogSelected, duoDialogSpeakers, onNotify, synthesizeSpeech, text, timelineMode]);
 
   const stopActiveVideoJobs = useCallback(async () => {
     try {
@@ -1051,6 +1050,10 @@ export function VideoCreationWorkspace({
     }
     if (!isReferenceVideoMode && audioSource !== "upload" && audioSource !== "duo_dialog" && !text.trim()) {
       onNotify?.("请输入要合成的口播文本。", "info");
+      return;
+    }
+    if (!isReferenceVideoMode && audioSource === "tts_text" && text.trim().length > VIDEO_CREATION_SCRIPT_MAX_CHARS) {
+      onNotify?.(`生成视频素材最多使用 ${VIDEO_CREATION_SCRIPT_MAX_CHARS} 字，可使用音频面板按段生成配音。`, "info");
       return;
     }
     if (showIndexTTSControls && indexttsConfig.emotion_mode === "audio" && !indexttsEmotionAudioFile) {
@@ -1238,77 +1241,825 @@ export function VideoCreationWorkspace({
           </div>
   );
 
+  const audioSourcePicker = (
+    <div className={timelineMode ? "" : "mt-5"}>
+      {!timelineMode && <p className="text-sm font-semibold text-slate-800">音频来源</p>}
+      <div className="mt-2 flex flex-wrap gap-2">
+        {availableAudioSourceOptions.map((option) => (
+          <button
+            key={option.id}
+            type="button"
+            onClick={() => setAudioSource(option.id)}
+            className={`rounded-lg border px-3 py-2 text-sm font-semibold transition ${audioSource === option.id ? "border-cyan-300 bg-cyan-50 text-cyan-700" : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"}`}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
+  const referenceDuration = (
+    <div className="mt-5 rounded-lg border border-slate-200 bg-slate-50 p-4">
+      <p className="text-sm font-semibold text-slate-800">参考视频时长</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {REFERENCE_DURATION_OPTIONS.map((option) => (
+          <button
+            key={option.value}
+            type="button"
+            onClick={() => setReferenceDurationSec(option.value)}
+            className={`rounded-lg border px-3 py-2 text-sm font-semibold transition ${referenceDurationSec === option.value ? "border-cyan-300 bg-cyan-50 text-cyan-700" : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"}`}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+      <div className="mt-4 flex items-center gap-3 rounded-lg border border-slate-200 bg-white p-3">
+        {selectedAvatar ? (
+          <>
+            <img src={buildApiUrl(`/avatars/${encodeURIComponent(selectedAvatar.id)}/preview`)} alt={selectedAvatar.name ?? selectedAvatar.id} className="h-16 w-16 rounded-md border border-slate-200 object-cover" />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-semibold text-slate-900">{selectedAvatar.name ?? selectedAvatar.id}</span>
+              <span className="block text-xs text-slate-500">FlashTalk 使用内部低能量驱动音频生成参考视频</span>
+            </span>
+          </>
+        ) : (
+          <span className="text-sm font-medium text-slate-500">请先在左侧选择或上传参考图片</span>
+        )}
+      </div>
+    </div>
+  );
+
+  const generationModes = (<>
+    <div className="mt-3 flex flex-wrap gap-2">
+      <button
+        type="button"
+        onClick={() => setCreationMode("spoken_video")}
+        className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${creationMode === "spoken_video" ? "border-cyan-300 bg-cyan-50 text-cyan-700" : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"}`}
+      >
+        离线数字人口播
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          if (videoCreationState.referenceDisabled) return;
+          setCreationMode("reference_video");
+          setModel("flashtalk");
+        }}
+        disabled={videoCreationState.referenceDisabled}
+        className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${creationMode === "reference_video" ? "border-cyan-300 bg-cyan-50 text-cyan-700" : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"}`}
+      >
+        图片生成参考视频
+      </button>
+    </div>
+  </>);
+
+  const generationSettings = (<>
+    <div className="grid gap-4 lg:grid-cols-2">
+      <label className="block text-sm font-medium text-slate-700">
+        生成模型
+        <select value={isReferenceVideoMode ? "flashtalk" : effectiveModel} onChange={(event) => setModel(event.target.value)} disabled={isReferenceVideoMode || videoCreationState.modelLocked} className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm disabled:bg-slate-100">
+          {videoCreationModelOptions.map((item) => (
+            <option key={item} value={item} disabled={!videoCreationState.modelLocked && item !== "latentsync" && !models.includes(item)}>{modelLabel(item)}{videoCreationState.modelLocked || item === "latentsync" || models.includes(item) ? "" : "（不可用）"}</option>
+          ))}
+        </select>
+      </label>
+      <label className="block text-sm font-medium text-slate-700">
+        标题
+        <input value={title} onChange={(event) => setTitle(event.target.value)} className="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
+      </label>
+    </div>
+
+    <section className="mt-4 rounded-lg border border-orange-200 bg-orange-50/70 p-3">
+      <label className="flex items-center gap-2 text-sm font-semibold text-orange-900">
+        <input
+          type="checkbox"
+          checked={publishRtmps}
+          onChange={(event) => setPublishRtmps(event.target.checked)}
+          className="h-4 w-4 accent-orange-600"
+        />
+        边生成边发布 RTMPS
+      </label>
+      <p className="mt-1 text-xs leading-relaxed text-orange-800/80">
+        先创建异步视频任务，再把生成中的分片送入同一条 RTMPS 连接；最终 MP4 只作为并行归档结果。
+      </p>
+      {publishRtmps ? (
+        <div className="mt-3 space-y-2">
+          <div className="grid gap-2 md:grid-cols-2">
+            <label className="block text-xs font-semibold text-slate-700">
+              RTMPS endpoint
+              <input value={rtmpsEndpoint} onChange={(event) => setRtmpsEndpoint(event.target.value)} className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2.5 py-2 text-xs font-normal" placeholder="rtmps://127.0.0.1:1936/live" />
+            </label>
+            <label className="block text-xs font-semibold text-slate-700">
+              Stream key
+              <input value={rtmpsStreamKey} onChange={(event) => setRtmpsStreamKey(event.target.value)} className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2.5 py-2 text-xs font-normal" placeholder="rtmps-test" autoComplete="off" />
+            </label>
+            <label className="block text-xs font-semibold text-slate-700">
+              发布用户名
+              <input value={rtmpsUsername} onChange={(event) => setRtmpsUsername(event.target.value)} className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2.5 py-2 text-xs font-normal" placeholder="publisher" autoComplete="username" />
+            </label>
+            <label className="block text-xs font-semibold text-slate-700">
+              发布密码
+              <input type="password" value={rtmpsPassword} onChange={(event) => setRtmpsPassword(event.target.value)} className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2.5 py-2 text-xs font-normal" placeholder="只在本次请求使用" autoComplete="new-password" />
+            </label>
+          </div>
+          <label className="block text-xs font-semibold text-slate-700">
+            Streaming control token（生产环境必填，本地 harness bypass 可留空）
+            <input type="password" value={streamingControlToken} onChange={(event) => setStreamingControlToken(event.target.value)} className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2.5 py-2 text-xs font-normal" placeholder="OPENTALKING_STREAMING_CONTROL_TOKEN" autoComplete="off" />
+          </label>
+          <div className="rounded-md border border-cyan-200 bg-cyan-50/70 p-2.5">
+            <p className="text-xs font-semibold text-cyan-900">浏览器预览（HLS，保留 H.264/AAC）</p>
+            <p className="mt-1 text-[11px] leading-relaxed text-cyan-800/80">RTMPS 发布后，浏览器通过 HLS 播放完整画面和声音。接收 Token 只在当前页面内存中使用。</p>
+            <label className="mt-2 block text-xs font-semibold text-slate-700">
+              HLS 播放地址（同源代理）
+              <input value={hlsEndpoint} onChange={(event) => setHlsEndpoint(event.target.value)} className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2.5 py-2 text-xs font-normal" placeholder="/streaming/hls/live/rtmps-test/index.m3u8" autoComplete="off" />
+            </label>
+            <label className="mt-2 block text-xs font-semibold text-slate-700">
+              浏览器接收 Token（格式：reader:读取密码）
+              <input type="password" value={hlsToken} onChange={(event) => setHlsToken(event.target.value)} className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2.5 py-2 text-xs font-normal" placeholder="reader:读取密码" autoComplete="off" />
+            </label>
+          </div>
+        </div>
+      ) : null}
+    </section>
+
+    {!isReferenceVideoMode && effectiveModel === "fasterliveportrait" ? (
+      <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3">
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm font-semibold text-slate-800">FasterLivePortrait 参数</p>
+          <button
+            type="button"
+            onClick={() => onFasterLivePortraitConfigChange({ ...DEFAULT_VIDEO_CREATION_FASTLIVEPORTRAIT_CONFIG })}
+            className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:border-cyan-200 hover:text-cyan-700"
+          >
+            恢复默认
+          </button>
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
+          {FASTERLIVEPORTRAIT_ANIMATION_REGION_OPTIONS.map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              onClick={() => onFasterLivePortraitConfigChange({ ...fasterliveportraitConfig, animation_region: option.id })}
+              className={`rounded-lg border px-2 py-2 text-xs font-semibold transition ${fasterliveportraitConfig.animation_region === option.id ? "border-cyan-300 bg-cyan-50 text-cyan-700" : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"}`}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+        <div className="mt-3 grid gap-3 md:grid-cols-2">
+          {FASTERLIVEPORTRAIT_SLIDERS.map((control) => {
+            const value = Number(fasterliveportraitConfig[control.key]);
+            return (
+              <label key={control.key} className="block rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600">
+                <span className="flex items-center justify-between gap-2">
+                  <span>{control.label}</span>
+                  <input
+                    type="number"
+                    min={control.min}
+                    max={control.max}
+                    step={control.step}
+                    value={value}
+                    onChange={(event) => updateFasterLivePortraitNumber(control.key, event.target.value)}
+                    className="h-7 w-20 rounded-md border border-slate-200 bg-slate-50 px-2 text-right text-xs font-semibold text-slate-700 outline-none focus:border-cyan-300"
+                  />
+                </span>
+                <input
+                  type="range"
+                  min={control.min}
+                  max={control.max}
+                  step={control.step}
+                  value={value}
+                  onChange={(event) => updateFasterLivePortraitNumber(control.key, event.target.value)}
+                  className="mt-2 w-full accent-cyan-600"
+                />
+              </label>
+            );
+          })}
+        </div>
+        <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+          {FASTERLIVEPORTRAIT_SWITCHES.map((control) => (
+            <label key={control.key} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700">
+              <span className="truncate">{control.label}</span>
+              <input
+                type="checkbox"
+                checked={Boolean(fasterliveportraitConfig[control.key])}
+                onChange={(event) => updateFasterLivePortraitSwitch(control.key, event.target.checked)}
+                className="h-4 w-4 shrink-0 accent-cyan-600"
+              />
+            </label>
+          ))}
+        </div>
+      </div>
+    ) : null}
+
+    {effectiveModel === "latentsync" && <p className="mt-3 rounded-lg border border-cyan-200 bg-cyan-50 p-3 text-xs text-cyan-800">LatentSync 使用服务端独立 Python 环境执行离线口型同步，需要形象包含参考视频。首次使用请配置 LATENTSYNC 路径；不支持实时推流。</p>}
+  </>);
+
+  const generationStatus = (<>
+    {effectiveModel === "latentsync" && videoJobStatus && <div role="status" className="mt-4 flex items-center justify-between rounded-lg border border-cyan-200 bg-cyan-50 p-3 text-sm text-cyan-800"><span>LatentSync：{videoJobStatus.status === "generating" ? "推理中（包含排队等待）" : videoJobStatus.status}</span>{generating && <button type="button" onClick={() => void stopActiveVideoJobs()} className="rounded-md border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700">停止生成</button>}</div>}
+    {publishRtmps && (videoJobStatus || rtmpsJobStatus) ? (
+      <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
+        {generating ? (
+          <button type="button" onClick={() => void stopActiveVideoJobs()} className="mb-3 rounded-md border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50">
+            停止生成与发布
+          </button>
+        ) : null}
+        <div className="grid gap-2 sm:grid-cols-2">
+          <div>
+            <span className="font-semibold text-slate-800">生成状态：</span>
+            {videoJobStatus?.status ?? "queued"}
+            <span className="ml-2">{Math.round(videoJobStatus?.generated_duration_ms ?? 0)} ms</span>
+          </div>
+          <div>
+            <span className="font-semibold text-slate-800">RTMPS：</span>
+            {rtmpsJobStatus?.status ?? "waiting_source"}
+            <span className="ml-2">{Math.round(rtmpsJobStatus?.published_duration_ms ?? 0)} ms</span>
+          </div>
+          <div>缓冲：{Math.round(rtmpsJobStatus?.buffer_duration_ms ?? 0)} ms</div>
+          <div>媒体帧：{rtmpsJobStatus?.sent_video ?? 0} / {rtmpsJobStatus?.sent_audio ?? 0}</div>
+          <div>发送字节：{Math.round((rtmpsJobStatus?.bytes_sent ?? 0) / 1024)} KB</div>
+          <div className={rtmpsJobStatus?.dropped_chunks ? "font-semibold text-red-700" : ""}>丢弃分片：{rtmpsJobStatus?.dropped_chunks ?? 0}</div>
+        </div>
+        {rtmpsJobStatus?.last_error ? <p className="mt-2 text-red-700">错误：{rtmpsJobStatus.last_error}</p> : null}
+      </div>
+    ) : null}
+    {publishRtmps && (videoJobStatus || rtmpsJobStatus) ? (
+      <section className="mt-4 rounded-lg border border-cyan-200 bg-cyan-50/60 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-sm font-semibold text-cyan-950">浏览器视频和音频预览</p>
+            <p className="mt-1 text-xs leading-relaxed text-cyan-900/75">链路：RTMPS H.264/AAC → HLS fMP4 → 浏览器播放器。优化后首帧通常约 1～3 秒。</p>
+          </div>
+          <button type="button" onClick={toggleHlsPreview} className={`rounded-md px-3 py-1.5 text-xs font-semibold text-white ${hlsPreviewActive ? "bg-slate-700 hover:bg-slate-600" : "bg-cyan-700 hover:bg-cyan-600"}`}>
+            {hlsPreviewActive ? "停止浏览器预览" : "开始浏览器预览"}
+          </button>
+        </div>
+        {hlsPreviewActive ? (
+          <div className="mt-3">
+            <HlsVideoPlayer
+              key={videoJobStatus?.job_id ?? "pending-video-job"}
+              src={hlsEndpoint}
+              token={hlsToken}
+              playbackMode="once"
+              streamEnded={hlsStreamEnded}
+              onStateChange={handleHlsPlayerState}
+            />
+            <p className="mt-2 text-xs text-cyan-900/75">
+              HLS 状态：{hlsPlayerState === "playing"
+                ? "播放中（画面和声音）"
+                : hlsPlayerState === "ready"
+                  ? "已就绪，请点击视频播放"
+                  : hlsPlayerState === "loading"
+                    ? "加载中"
+                    : hlsPlayerState === "ended"
+                      ? "发布完成，预览结束（请查看下方 MP4）"
+                      : hlsPlayerState === "error"
+                        ? "失败"
+                        : "未启动"}
+            </p>
+          </div>
+        ) : (
+          <p className="mt-3 text-xs text-cyan-900/75">点击“生成并保存”后会自动启动 HLS；播放器会等待 RTMPS 流上线并自动播放画面和声音。</p>
+        )}
+      </section>
+    ) : null}
+  </>);
+
+  const avatarUploadButton = (<>
+    <button
+      type="button"
+      onClick={() => sourceUploadRef.current?.click()}
+      disabled={sourceAssetBusy || !selectedAvatar}
+      className="rounded-lg border border-cyan-200 bg-cyan-50 px-3 py-1.5 text-xs font-semibold text-cyan-700 transition hover:bg-cyan-100 disabled:cursor-not-allowed disabled:opacity-50"
+    >
+      {sourceAssetBusy ? "上传中..." : "上传图片/视频"}
+    </button>
+    <input
+      ref={sourceUploadRef}
+      type="file"
+      accept="image/*,video/*"
+      className="hidden"
+      onChange={(event: ChangeEvent<HTMLInputElement>) => {
+        const input = event.currentTarget;
+        handleSourceAsset(input.files?.[0] ?? null);
+        input.value = "";
+      }}
+    />
+  </>);
+
+  const pendingAvatarUpload = pendingSourceAssetFile ? (
+    <div className="mt-3 rounded-md border border-cyan-200 bg-cyan-50 p-3">
+      <p className="truncate text-xs font-semibold text-slate-700">{pendingSourceAssetFile.name}</p>
+      <div className="mt-2 grid grid-cols-2 gap-2">
+        {PERSON_MODE_OPTIONS.map((option) => (
+          <button
+            key={option.id}
+            type="button"
+            onClick={() => void handleUploadPersonModeSelect(option.id)}
+            disabled={!selectedAvatar || sourceAssetBusy}
+            className="rounded-md border border-cyan-200 bg-white px-3 py-2 text-xs font-semibold text-cyan-700 transition hover:bg-cyan-100 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            上传{option.label}
+          </button>
+        ))}
+      </div>
+      <button
+        type="button"
+        onClick={() => setPendingSourceAssetFile(null)}
+        disabled={sourceAssetBusy}
+        className="mt-2 w-full rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-500 transition hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        取消
+      </button>
+    </div>
+  ) : null;
+
+  const cloneDrawer = cloneOpen ? (
+    <>
+      <button type="button" className="fixed inset-0 z-[55] bg-slate-900/20 backdrop-blur-[2px]" aria-label="关闭音色复刻" onClick={() => setCloneOpen(false)} />
+      <aside className="fixed inset-y-0 right-0 z-[56] flex w-[min(100vw,28rem)] shadow-2xl shadow-slate-300/70">
+        <div className="h-full max-h-[100dvh] flex-1 overflow-y-auto border-l border-slate-200 bg-slate-50 p-4 sm:p-5">
+          <BailianVoiceClone onSuccess={handleVoiceCloned} onClose={() => setCloneOpen(false)} />
+        </div>
+      </aside>
+    </>
+  ) : null;
+
+  const speechSettings = (<>
+    <div className={timelineMode ? "grid gap-2" : "grid gap-3 md:grid-cols-3"}>
+      <label className="block text-sm font-medium text-slate-700">
+        TTS
+        <select value={ttsProvider} onChange={(event) => onTtsProviderChange(event.target.value as TtsProviderExtended)} className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
+          {(["edge", "dashscope", "cosyvoice", "sambert", "local_cosyvoice", "indextts", "local_f5_tts", "xiaomi_mimo", "openai_compatible"] as TtsProviderExtended[]).map((item) => <option key={item} value={item}>{providerLabel(item)}</option>)}
+        </select>
+      </label>
+      <label className="block text-sm font-medium text-slate-700">
+        模型
+        <select disabled={ttsProvider === "edge" || ttsProvider === "openai_compatible"} value={ttsProvider === "edge" || ttsProvider === "openai_compatible" ? "" : qwenModel} onChange={(event) => onQwenModelChange(event.target.value)} className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm disabled:bg-slate-100">
+          {qwenModelOptions.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+        </select>
+      </label>
+      <label className="block text-sm font-medium text-slate-700">
+        音色
+        {ttsProvider === "edge" ? (
+          <select value={edgeVoice} onChange={(event) => onEdgeVoiceChange(event.target.value)} className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
+            {EDGE_ZH_VOICES.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+          </select>
+        ) : ttsProvider === "openai_compatible" ? (
+          <input disabled value="后端 .env 默认音色" className="mt-2 w-full rounded-lg border border-slate-200 bg-slate-100 px-3 py-2 text-sm text-slate-500" />
+        ) : (
+          <select value={qwenVoice} onChange={(event) => onQwenVoiceChange(event.target.value)} className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
+            {qwenVoiceOptions.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+          </select>
+        )}
+      </label>
+    </div>
+    {showIndexTTSControls ? (
+      <div className="border-t border-slate-200 pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-semibold text-slate-800">IndexTTS 语音情绪</p>
+            <p className="mt-1 text-xs text-slate-500">控制语气、韵律和能量；音色仍由参考音频决定，视频表情由口型模型驱动。</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setIndexttsConfig(freshIndexTTSConfig());
+              setIndexttsEmotionAudioFile(null);
+              setActiveIndexTTSPresetLabel(null);
+            }}
+            className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:border-cyan-200 hover:text-cyan-700"
+          >
+            恢复默认
+          </button>
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {([
+            { id: "voice", label: "跟随音色" },
+            { id: "text", label: "文本情绪" },
+            { id: "vector", label: "手动向量" },
+            { id: "audio", label: "情绪音频" },
+          ] as const).map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              onClick={() => {
+                setIndexttsConfig((current) => indexTTSEmotionModeConfig(current, option.id));
+                setActiveIndexTTSPresetLabel(null);
+              }}
+              className={`rounded-lg border px-2 py-2 text-xs font-semibold transition ${indexttsConfig.emotion_mode === option.id ? "border-cyan-300 bg-cyan-50 text-cyan-700" : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"}`}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+        <div className={`mt-3 grid gap-3 ${showIndexTTSEmotionStrength ? "md:grid-cols-2" : ""}`}>
+          {showIndexTTSEmotionStrength ? (
+            <label className="block rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600">
+              <span className="flex items-center justify-between gap-2">
+                <span>情绪强度</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={numberOr(indexttsConfig.emo_alpha, 0.6)}
+                  onChange={(event) => updateIndexTTSNumber("emo_alpha", event.target.value)}
+                  className="h-7 w-20 rounded-md border border-slate-200 bg-slate-50 px-2 text-right text-xs font-semibold text-slate-700 outline-none focus:border-cyan-300"
+                />
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={numberOr(indexttsConfig.emo_alpha, 0.6)}
+                onChange={(event) => updateIndexTTSNumber("emo_alpha", event.target.value)}
+                className="mt-2 w-full accent-cyan-600"
+              />
+            </label>
+          ) : null}
+          <label className="block rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600">
+            <span className="flex items-center justify-between gap-2">
+              <span>段间静音 ms</span>
+              <input
+                type="number"
+                min={0}
+                max={2000}
+                step={20}
+                value={numberOr(indexttsConfig.interval_silence_ms, 0)}
+                onChange={(event) => updateIndexTTSNumber("interval_silence_ms", event.target.value)}
+                className="h-7 w-20 rounded-md border border-slate-200 bg-slate-50 px-2 text-right text-xs font-semibold text-slate-700 outline-none focus:border-cyan-300"
+              />
+            </span>
+            <input
+              type="range"
+              min={0}
+              max={500}
+              step={20}
+              value={Math.min(500, numberOr(indexttsConfig.interval_silence_ms, 0))}
+              onChange={(event) => updateIndexTTSNumber("interval_silence_ms", event.target.value)}
+              className="mt-2 w-full accent-cyan-600"
+            />
+          </label>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {INDEXTTS_EMOTION_PRESETS.map((preset) => (
+            <button
+              key={preset.label}
+              type="button"
+              onClick={() => applyIndexTTSEmotionPreset(preset)}
+              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${preset.label === activeIndexTTSPresetLabel ? "border-cyan-300 bg-cyan-50 text-cyan-700" : "border-slate-200 bg-white text-slate-600 hover:border-cyan-200 hover:text-cyan-700"}`}
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
+        {indexttsConfig.emotion_mode === "text" ? (
+          <label className="mt-3 block text-sm font-medium text-slate-700">
+            情绪文本
+            <textarea
+              value={indexttsConfig.emo_text ?? ""}
+              onChange={(event) => {
+                setIndexttsConfig((current) => ({ ...current, emo_text: event.target.value }));
+                setActiveIndexTTSPresetLabel(null);
+              }}
+              rows={2}
+              maxLength={240}
+              className="mt-2 w-full resize-none rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+            />
+          </label>
+        ) : null}
+        {indexttsConfig.emotion_mode === "audio" ? (
+          <label className="mt-3 block rounded-lg border border-slate-200 bg-white px-3 py-3 text-sm font-medium text-slate-700">
+            情绪音频
+            <input
+              type="file"
+              accept="audio/*,.webm,.mp3,.wav,.m4a,.aac,.flac,.ogg"
+              className="mt-2 block w-full text-xs"
+              onChange={(event) => {
+                setIndexttsEmotionAudioFile(event.currentTarget.files?.[0] ?? null);
+                setActiveIndexTTSPresetLabel(null);
+              }}
+            />
+            {indexttsEmotionAudioFile ? (
+              <span className="mt-2 block truncate text-xs font-medium text-cyan-700">已选择：{indexttsEmotionAudioFile.name}</span>
+            ) : null}
+          </label>
+        ) : null}
+        {indexttsConfig.emotion_mode === "vector" ? (
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            {INDEXTTS_EMOTION_VECTOR_CONTROLS.map((control) => {
+              const value = numberOr(indexttsConfig.emo_vector?.[control.index], 0);
+              return (
+                <label key={control.key} className="block rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600">
+                  <span className="flex items-center justify-between gap-2">
+                    <span>{control.label}</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={value}
+                      onChange={(event) => updateIndexTTSVector(control.index, event.target.value)}
+                      className="h-7 w-20 rounded-md border border-slate-200 bg-slate-50 px-2 text-right text-xs font-semibold text-slate-700 outline-none focus:border-cyan-300"
+                    />
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={value}
+                    onChange={(event) => updateIndexTTSVector(control.index, event.target.value)}
+                    className="mt-2 w-full accent-cyan-600"
+                  />
+                </label>
+              );
+            })}
+            <label className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700">
+              <span>随机风格</span>
+              <input
+                type="checkbox"
+                checked={Boolean(indexttsConfig.use_random)}
+                onChange={(event) => {
+                  setIndexttsConfig((current) => ({ ...current, use_random: event.target.checked }));
+                  setActiveIndexTTSPresetLabel(null);
+                }}
+                className="h-4 w-4 shrink-0 accent-cyan-600"
+              />
+            </label>
+          </div>
+        ) : null}
+      </div>
+    ) : null}
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-cyan-200 bg-cyan-50 p-3 text-sm text-cyan-800">
+      <span>复刻音色：已有 {cloneVoiceCount} 个复刻音色，当前使用 {selectedVoiceLabel || "未选择"}</span>
+      <button
+        type="button"
+        onClick={() => {
+          setDuoCloneTargetRole(null);
+          setCloneOpen(true);
+        }}
+        className="rounded-lg bg-cyan-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-cyan-500"
+      >
+        录制/上传复刻
+      </button>
+    </div>
+  </>);
+
+  const scriptField = (
+    <label className="block text-sm font-medium text-slate-700">
+      <span className="flex items-center justify-between gap-3">
+        <span>口播文本</span>
+        <span className="text-xs font-medium text-slate-500">{text.trim().length}/{VIDEO_CREATION_SCRIPT_MAX_CHARS}</span>
+      </span>
+      <textarea value={text} onChange={(event) => setText(event.target.value)} rows={5} maxLength={VIDEO_CREATION_SCRIPT_MAX_CHARS} className="mt-2 w-full resize-y rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" />
+    </label>
+  );
+
+  const audioEditor = (<>
+    {!isReferenceVideoMode && audioSource === "upload" ? (
+      <label className="mt-4 block rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4 text-sm text-slate-700">
+        <span className="font-semibold">上传音频</span>
+        <span className="mt-1 block text-xs text-slate-500">支持 wav/mp3/m4a/webm 等 ffmpeg 可解码格式，服务端限制文件大小。</span>
+        <input type="file" accept="audio/*,.webm,.mp3,.wav,.m4a,.aac,.flac,.ogg" className="mt-3 block w-full text-xs" onChange={(event) => {
+          const file = event.currentTarget.files?.[0] ?? null;
+          setAudioFile(file);
+          if (timelineMode && file) timeline.current?.addBlob(file, file.name, "audio");
+        }} />
+        {audioFile ? <span className="mt-2 block text-xs font-medium text-cyan-700">已选择：{audioFile.name}</span> : null}
+      </label>
+    ) : !isReferenceVideoMode && duoDialogSelected ? (
+      <div className="mt-4 space-y-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm font-semibold text-slate-800">双人对话设置</p>
+          <button type="button" onClick={addDuoDialogLine} className="rounded-lg border border-cyan-200 bg-cyan-50 px-3 py-1.5 text-xs font-semibold text-cyan-700 hover:bg-cyan-100">＋</button>
+        </div>
+        <div className={timelineMode ? "grid gap-3" : "grid gap-3 lg:grid-cols-2"}>
+          {(["left", "right"] as DuoDialogRole[]).map((role) => {
+            const speaker = duoDialogSpeakers[role];
+            const provider = (speaker.tts_provider || "edge") as TtsProviderExtended;
+            const modelOptions = modelOptionsForProvider(provider);
+            const voiceOptions = voiceOptionsForProvider(provider, speaker.tts_model, voiceCatalog);
+            const voiceItems = speaker.voice && !voiceOptions.some((item) => item.id === speaker.voice)
+              ? [{ id: speaker.voice, label: speaker.voice }, ...voiceOptions]
+              : voiceOptions;
+            return (
+              <div key={role} className="rounded-lg border border-slate-200 bg-white p-3">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-sm font-semibold text-slate-800">{DUO_DIALOG_ROLE_LABELS[role]}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDuoCloneTargetRole(role);
+                      setCloneOpen(true);
+                    }}
+                    className="rounded-lg border border-cyan-200 bg-cyan-50 px-2.5 py-1 text-xs font-semibold text-cyan-700 hover:bg-cyan-100"
+                  >
+                    复刻/添加
+                  </button>
+                </div>
+                <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                  <label className="block text-xs font-medium text-slate-600">
+                    TTS
+                    <select value={provider} onChange={(event) => updateDuoDialogSpeakerProvider(role, event.target.value as TtsProviderExtended)} className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-sm">
+                      {TTS_PROVIDER_OPTIONS.map((item) => <option key={item} value={item}>{providerLabel(item)}</option>)}
+                    </select>
+                  </label>
+                  <label className="block text-xs font-medium text-slate-600">
+                    模型
+                    <select disabled={!modelOptions.length} value={speaker.tts_model || ""} onChange={(event) => updateDuoDialogSpeaker(role, { tts_model: event.target.value || undefined })} className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-sm disabled:bg-slate-100">
+                      {!modelOptions.length ? <option value="">默认</option> : modelOptions.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+                    </select>
+                  </label>
+                  <label className="block text-xs font-medium text-slate-600">
+                    音色
+                    {provider === "openai_compatible" ? (
+                      <input disabled value="后端默认" className="mt-1.5 w-full rounded-lg border border-slate-200 bg-slate-100 px-2 py-2 text-sm text-slate-500" />
+                    ) : provider === "sambert" ? (
+                      <input disabled value="随模型" className="mt-1.5 w-full rounded-lg border border-slate-200 bg-slate-100 px-2 py-2 text-sm text-slate-500" />
+                    ) : voiceItems.length ? (
+                      <select value={speaker.voice || ""} onChange={(event) => updateDuoDialogSpeaker(role, { voice: event.target.value || undefined })} className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-sm">
+                        {voiceItems.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+                      </select>
+                    ) : (
+                      <input value={speaker.voice || ""} onChange={(event) => updateDuoDialogSpeaker(role, { voice: event.target.value || undefined })} placeholder="输入 voice_id" className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-sm" />
+                    )}
+                  </label>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white p-3">
+          <label className="block text-sm font-medium text-slate-700">
+            间隔 ms
+            <input type="number" min={0} max={5000} step={20} value={duoDialogGapMs} onChange={(event) => setDuoDialogGapMs(Math.max(0, Math.min(5000, Number(event.target.value) || 0)))} className="ml-2 w-28 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" />
+          </label>
+          <button
+            type="button"
+            onClick={() => void handlePreviewTts()}
+            disabled={ttsPreviewing || duoDialogLines.some((line) => !line.text.trim())}
+            className="rounded-lg border border-cyan-200 bg-cyan-50 px-3 py-1.5 text-xs font-semibold text-cyan-700 transition hover:bg-cyan-100 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {timelineMode ? (ttsPreviewing ? "生成中…" : "生成对话并加入音轨") : (ttsPreviewing ? "试听中..." : "试听对话")}
+          </button>
+        </div>
+        <div className="space-y-3">
+          {duoDialogLines.map((line, index) => (
+            <div
+              key={line.id}
+              draggable
+              onDragStart={() => setDraggingDuoLineId(line.id)}
+              onDragOver={(event) => event.preventDefault()}
+              onDrop={() => dropDuoDialogLine(line.id)}
+              onDragEnd={() => setDraggingDuoLineId(null)}
+              className={`grid gap-3 rounded-lg border bg-white p-3 transition ${timelineMode ? "" : "md:grid-cols-[2.5rem_7rem_minmax(0,1fr)_6rem] md:items-center"} ${draggingDuoLineId === line.id ? "border-cyan-300 bg-cyan-50" : "border-slate-200"}`}
+            >
+              <button type="button" className="h-9 w-9 cursor-grab rounded-lg border border-slate-200 bg-slate-50 text-lg leading-none text-slate-400 active:cursor-grabbing" aria-label="拖拽排序">⋮⋮</button>
+              <select value={line.role} onChange={(event) => updateDuoDialogLine(line.id, { role: event.target.value as DuoDialogRole })} className="rounded-lg border border-slate-200 bg-white px-2 py-2 text-sm font-semibold text-slate-700">
+                <option value="left">左侧</option>
+                <option value="right">右侧</option>
+              </select>
+              <textarea value={line.text} onChange={(event) => updateDuoDialogLine(line.id, { text: event.target.value })} rows={2} maxLength={DUO_DIALOG_LINE_MAX_CHARS} className="min-h-16 w-full resize-y rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-800" />
+              <div className="flex justify-end gap-1">
+                <span className="mr-1 rounded-md bg-blue-100 px-2 py-1.5 text-xs font-semibold text-blue-700">{index + 1}</span>
+                <button type="button" onClick={() => moveDuoDialogLine(line.id, -1)} disabled={index === 0} className="h-8 w-8 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-600 disabled:opacity-40">↑</button>
+                <button type="button" onClick={() => moveDuoDialogLine(line.id, 1)} disabled={index === duoDialogLines.length - 1} className="h-8 w-8 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-600 disabled:opacity-40">↓</button>
+                <button type="button" onClick={() => removeDuoDialogLine(line.id)} disabled={duoDialogLines.length <= 1} className="h-8 w-8 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-600 disabled:opacity-40">×</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    ) : !isReferenceVideoMode && !timelineMode ? (
+      <div className="mt-4 space-y-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
+        {scriptField}
+        {speechSettings}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white p-3">
+          <span className="text-xs font-medium text-slate-500">试听当前文本、模型和音色后再生成视频。</span>
+          <button type="button" onClick={() => void handlePreviewTts()} disabled={ttsPreviewing || !text.trim()}
+            className="rounded-lg border border-cyan-200 bg-cyan-50 px-3 py-1.5 text-xs font-semibold text-cyan-700 transition hover:bg-cyan-100 disabled:cursor-not-allowed disabled:opacity-50">
+            {ttsPreviewing ? "试听中..." : "试听口播"}
+          </button>
+        </div>
+      </div>
+    ) : null}
+  </>);
+
+  if (timelineMode) {
+    const featuredAvatars = avatars.slice(0, 3);
+    if (selectedAvatar && !featuredAvatars.includes(selectedAvatar)) featuredAvatars[2] = selectedAvatar;
+    const currentAvatars = avatarPickerOpen ? avatars : featuredAvatars;
+    const renderedVideo = result && result.avatar_id === selectedAvatar?.id ? {
+      id: result.id, name: result.title, kind: "video" as const, url: buildApiDownloadUrl(result.download_url),
+    } : undefined;
+
+    return <>
+      <VideoTimeline avatarId={selectedAvatar?.id ?? ""} ref={timeline}
+        backgroundUrl={selectedVideoBackground?.kind === "image" ? sceneBackgroundUrl(selectedVideoBackground) : undefined}
+        previewClassName={selectedVideoOutputSize.previewClassName}
+        backgroundColor={selectedScene?.background_color}
+        avatarLayer={videoAvatarPreviewLayer}
+        outputSizeLabel={`${selectedVideoOutputSize.width}×${selectedVideoOutputSize.height}`}
+        projectTitle={<div className="timeline-project">
+          <h1>离线视频制作</h1>
+          <input aria-label="项目标题" value={title} onChange={(event) => setTitle(event.target.value)} />
+        </div>}
+        generationAction={<button type="button" className="timeline-primary" disabled={!selectedAvatar}
+          onClick={() => videoSettings.current?.showModal()}>{generating ? "查看生成任务" : "生成视频素材"}</button>}
+        aspectControl={<select aria-label="预览画幅" value={videoOutputAspect} onChange={(event) => setVideoOutputAspect(event.target.value as VideoCreationOutputAspect)}>
+          {VIDEO_CREATION_OUTPUT_ASPECTS.map((aspect) => <option key={aspect} value={aspect}>{aspect}</option>)}
+        </select>}
+        audioPanel={<>
+          <TimelineAudioPanel visible={timelineSpeechVisible} initialText={text} maxLength={VIDEO_CREATION_SCRIPT_MAX_CHARS}
+            voiceLabel={selectedVoiceLabel || "默认音色"} voiceProvider={providerLabel(ttsProvider)}
+            settings={<>{speechSettings}{audioSourcePicker}</>} onTextChange={setText} synthesize={synthesizeSpeech} timeline={timeline} />
+          {!timelineSpeechVisible && <section className="timeline-studio-card timeline-audio-panel" aria-label="音频生成">
+            <header className="timeline-card-heading"><h2><span className="timeline-heading-icon" aria-hidden="true">▥</span>音频生成</h2></header>
+            <div className="timeline-panel-content space-y-3">
+              {isReferenceVideoMode ? <p className="text-sm text-slate-600">参考视频使用模型的内置驱动音频。可在生成设置中切换回离线口播。</p> : <>{audioSourcePicker}{audioEditor}</>}
+            </div>
+          </section>}
+        </>}
+        assetPanel={<section className="timeline-studio-card timeline-asset-panel" aria-label="视频素材">
+          <header className="timeline-card-heading">
+            <h2><span className="timeline-heading-icon" aria-hidden="true">▣</span>视频素材</h2>
+            {avatarUploadButton}
+          </header>
+          <div className="timeline-panel-content">
+            {pendingAvatarUpload}
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-slate-900">数字人形象</h3>
+              {avatars.length > 3 && <button type="button" className="timeline-button" aria-expanded={avatarPickerOpen}
+                onClick={() => setAvatarPickerOpen(!avatarPickerOpen)}>{avatarPickerOpen ? "收起" : "全部形象"}</button>}
+            </div>
+            <div className="timeline-avatar-grid">
+              {currentAvatars.map((avatar) => <button type="button" key={avatar.id} className="timeline-avatar"
+                aria-pressed={avatar.id === selectedAvatar?.id} onClick={() => onAvatarChange(avatar.id)}>
+                <img src={buildApiUrl(`/avatars/${encodeURIComponent(avatar.id)}/preview`)} alt="" loading="lazy" />
+                <span className="block truncate">{avatar.name ?? avatar.id}</span>
+                {avatar.id === selectedAvatar?.id && <span className="timeline-avatar-check" aria-hidden="true">✓</span>}
+              </button>)}
+            </div>
+            <AvatarActionLibrary key={selectedAvatar?.id ?? "empty"} avatarId={selectedAvatar?.id ?? ""}
+              avatarName={selectedAvatar?.name ?? selectedAvatar?.id}
+              onAdd={(source) => timeline.current?.add(source)}
+              onImport={(file) => timeline.current?.addBlob(file, file.name, "video")} />
+            {renderedVideo && <div className="timeline-rendered-asset">
+              <div className="min-w-0"><p className="text-xs text-emerald-700">已保存到资产库</p><p className="truncate text-sm font-semibold">{renderedVideo.name}</p></div>
+              <div className="flex shrink-0 flex-wrap gap-1">
+                <button type="button" className="timeline-button" onClick={() => timeline.current?.add(renderedVideo)}>加入时间线</button>
+                <a className="timeline-button" download href={renderedVideo.url}>下载</a>
+                <button type="button" className="timeline-button" onClick={onGoAssetLibrary}>资产库</button>
+              </div>
+            </div>}
+          </div>
+        </section>}
+      />
+      <dialog ref={videoSettings} className="timeline-generation-dialog" aria-labelledby="timeline-generation-title">
+        <header className="timeline-card-heading">
+          <h2 id="timeline-generation-title">生成视频素材</h2>
+          <form method="dialog"><button type="submit" className="timeline-button">关闭</button></form>
+        </header>
+        <div className="p-4">
+          <p className="mb-3 text-xs text-slate-600">使用当前形象和音频来源生成独立素材，完成后可加入时间线。</p>
+          {generationModes}
+          <div className="mt-4">{generationSettings}</div>
+          {isReferenceVideoMode && referenceDuration}
+          <details className="timeline-settings mt-4"><summary>画面构图</summary>{compositionControls}</details>
+          {generationStatus}
+          <button type="button" className="timeline-primary mt-4" disabled={generating || !selectedAvatar || !availableVideoModels.length} onClick={() => void handleGenerate()}>{generating ? "生成中…" : "生成并保存"}</button>
+          {renderedVideo && <button type="button" className="timeline-button ml-2" onClick={() => { timeline.current?.add(renderedVideo); videoSettings.current?.close(); }}>加入时间线</button>}
+        </div>
+      </dialog>
+      {cloneDrawer}
+    </>;
+  }
+
   return (
     <main className="flex min-h-0 flex-1 flex-col bg-slate-100 p-4">
-      <div className={`grid min-h-0 flex-1 gap-4 ${timelineMode ? "xl:grid-cols-[16rem_minmax(24rem,1fr)_24rem]" : "xl:grid-cols-[18rem_minmax(28rem,1fr)_minmax(32rem,42rem)]"}`}>
+      <div className="grid min-h-0 flex-1 gap-4 xl:grid-cols-[18rem_minmax(28rem,1fr)_minmax(32rem,42rem)]">
         <section className="min-h-0 overflow-y-auto rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between gap-3">
             <div>
               <p className="text-xs font-medium text-slate-500">Source</p>
-              <h1 className="mt-1 text-base font-semibold text-slate-950">{timelineMode ? "时间线制作" : "视频创作"}</h1>
+              <h1 className="mt-1 text-base font-semibold text-slate-950">视频创作</h1>
             </div>
-            <button
-              type="button"
-              onClick={() => sourceUploadRef.current?.click()}
-              disabled={sourceAssetBusy || !selectedAvatar}
-              className="rounded-lg border border-cyan-200 bg-cyan-50 px-3 py-1.5 text-xs font-semibold text-cyan-700 transition hover:bg-cyan-100 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {sourceAssetBusy ? "上传中..." : "上传图片/视频"}
-            </button>
-            <input
-              ref={sourceUploadRef}
-              type="file"
-              accept="image/*,video/*"
-              className="hidden"
-              onChange={(event: ChangeEvent<HTMLInputElement>) => {
-                const input = event.currentTarget;
-                handleSourceAsset(input.files?.[0] ?? null);
-                input.value = "";
-              }}
-            />
+            {avatarUploadButton}
           </div>
-          {pendingSourceAssetFile ? (
-            <div className="mt-3 rounded-md border border-cyan-200 bg-cyan-50 p-3">
-              <p className="truncate text-xs font-semibold text-slate-700">{pendingSourceAssetFile.name}</p>
-              <div className="mt-2 grid grid-cols-2 gap-2">
-                {PERSON_MODE_OPTIONS.map((option) => (
-                  <button
-                    key={option.id}
-                    type="button"
-                    onClick={() => void handleUploadPersonModeSelect(option.id)}
-                    disabled={!selectedAvatar || sourceAssetBusy}
-                    className="rounded-md border border-cyan-200 bg-white px-3 py-2 text-xs font-semibold text-cyan-700 transition hover:bg-cyan-100 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    上传{option.label}
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                onClick={() => setPendingSourceAssetFile(null)}
-                disabled={sourceAssetBusy}
-                className="mt-2 w-full rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-500 transition hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                取消
-              </button>
-            </div>
-          ) : null}
-          {timelineMode && <><button type="button" className="mt-4 w-full rounded-lg bg-cyan-600 p-2 text-sm font-semibold text-white" onClick={() => setAvatarPickerOpen(true)}>选择 / 更换形象</button>
-            {selectedAvatar && <div className="mt-3 rounded-lg border p-3"><img className="h-36 w-full object-contain" src={buildApiUrl(`/avatars/${encodeURIComponent(selectedAvatar.id)}/preview`)} alt={selectedAvatar.name ?? selectedAvatar.id} /><p className="mt-2 text-sm font-semibold">{selectedAvatar.name ?? selectedAvatar.id}</p></div>}
-            <AvatarActionLibrary key={selectedAvatar?.id ?? "empty"} avatarId={selectedAvatar?.id ?? ""}
-              onAdd={source => timeline.current?.add(source)}
-              onImport={file => timeline.current?.addBlob(file, file.name, "video")} />
-          </>}
-          <div role={timelineMode && avatarPickerOpen ? "dialog" : undefined} aria-modal={timelineMode && avatarPickerOpen ? true : undefined} aria-label={timelineMode ? "选择数字人形象" : undefined} className={timelineMode ? (avatarPickerOpen ? "fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 p-6" : "hidden") : "mt-4 space-y-2"}>
-            {timelineMode && <div className="mx-auto max-w-xl rounded-t-xl bg-white p-4"><h2 className="font-semibold">选择数字人形象</h2><button type="button" onClick={() => setAvatarPickerOpen(false)}>关闭</button></div>}
+          {pendingAvatarUpload}
+          <div className="mt-4 space-y-2">
             {avatars.map((avatar) => {
               const selected = selectedAvatar?.id === avatar.id;
               return (
                 <button
                   key={avatar.id}
                   type="button"
-                  onClick={() => { onAvatarChange(avatar.id); setAvatarPickerOpen(false); }}
-                  className={`flex w-full items-center gap-3 rounded-lg border p-2 text-left transition ${timelineMode ? "mx-auto max-w-xl" : ""} ${selected ? "border-cyan-300 bg-cyan-50" : "border-slate-200 bg-white hover:border-slate-300"}`}
+                  onClick={() => onAvatarChange(avatar.id)}
+                  className={`flex w-full items-center gap-3 rounded-lg border p-2 text-left transition ${selected ? "border-cyan-300 bg-cyan-50" : "border-slate-200 bg-white hover:border-slate-300"}`}
                 >
                   {avatar.has_preview_video ? (
                     <video
@@ -1331,663 +2082,23 @@ export function VideoCreationWorkspace({
           </div>
         </section>
 
-        <section className={`flex min-h-[30rem] min-w-0 flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm ${timelineMode ? "xl:col-start-3 xl:row-start-1" : ""}`}>
+        <section className="flex min-h-[30rem] min-w-0 flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
           <div className="border-b border-slate-200 px-4 py-3">
-            {timelineMode && <div className="flex items-center justify-between gap-3">
-              <h2 className="text-base font-semibold">{audioPanel ? "音频制作" : "生成视频素材"}</h2>
-              <button type="button" className="rounded border px-2 py-1 text-xs" onClick={() => {
-                setVideoSettingsOpen(!videoSettingsOpen);
-                setCreationMode("spoken_video");
-              }}>{audioPanel ? "生成视频素材" : "返回音频制作"}</button>
-            </div>}
-            {!audioPanel && <>
             <p className="text-xs font-medium text-slate-500">Offline Generation</p>
             <h2 className="text-base font-semibold text-slate-950">离线数字人口播</h2>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => setCreationMode("spoken_video")}
-                className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${creationMode === "spoken_video" ? "border-cyan-300 bg-cyan-50 text-cyan-700" : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"}`}
-              >
-                离线数字人口播
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (videoCreationState.referenceDisabled) return;
-                  setCreationMode("reference_video");
-                  setModel("flashtalk");
-                }}
-                disabled={videoCreationState.referenceDisabled}
-                className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${creationMode === "reference_video" ? "border-cyan-300 bg-cyan-50 text-cyan-700" : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"}`}
-              >
-                图片生成参考视频
-              </button>
-            </div>
-            </>}
+            {generationModes}
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto p-4">
-            {!audioPanel && <>
-            <div className="grid gap-4 lg:grid-cols-2">
-              <label className="block text-sm font-medium text-slate-700">
-                生成模型
-                <select value={isReferenceVideoMode ? "flashtalk" : effectiveModel} onChange={(event) => setModel(event.target.value)} disabled={isReferenceVideoMode || videoCreationState.modelLocked} className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm disabled:bg-slate-100">
-                  {videoCreationModelOptions.map((item) => (
-                    <option key={item} value={item} disabled={!videoCreationState.modelLocked && item !== "latentsync" && !models.includes(item)}>{modelLabel(item)}{videoCreationState.modelLocked || item === "latentsync" || models.includes(item) ? "" : "（不可用）"}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="block text-sm font-medium text-slate-700">
-                标题
-                <input value={title} onChange={(event) => setTitle(event.target.value)} className="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
-              </label>
-            </div>
-
-            <section className="mt-4 rounded-lg border border-orange-200 bg-orange-50/70 p-3">
-              <label className="flex items-center gap-2 text-sm font-semibold text-orange-900">
-                <input
-                  type="checkbox"
-                  checked={publishRtmps}
-                  onChange={(event) => setPublishRtmps(event.target.checked)}
-                  className="h-4 w-4 accent-orange-600"
-                />
-                边生成边发布 RTMPS
-              </label>
-              <p className="mt-1 text-xs leading-relaxed text-orange-800/80">
-                先创建异步视频任务，再把生成中的分片送入同一条 RTMPS 连接；最终 MP4 只作为并行归档结果。
-              </p>
-              {publishRtmps ? (
-                <div className="mt-3 space-y-2">
-                  <div className="grid gap-2 md:grid-cols-2">
-                    <label className="block text-xs font-semibold text-slate-700">
-                      RTMPS endpoint
-                      <input value={rtmpsEndpoint} onChange={(event) => setRtmpsEndpoint(event.target.value)} className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2.5 py-2 text-xs font-normal" placeholder="rtmps://127.0.0.1:1936/live" />
-                    </label>
-                    <label className="block text-xs font-semibold text-slate-700">
-                      Stream key
-                      <input value={rtmpsStreamKey} onChange={(event) => setRtmpsStreamKey(event.target.value)} className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2.5 py-2 text-xs font-normal" placeholder="rtmps-test" autoComplete="off" />
-                    </label>
-                    <label className="block text-xs font-semibold text-slate-700">
-                      发布用户名
-                      <input value={rtmpsUsername} onChange={(event) => setRtmpsUsername(event.target.value)} className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2.5 py-2 text-xs font-normal" placeholder="publisher" autoComplete="username" />
-                    </label>
-                    <label className="block text-xs font-semibold text-slate-700">
-                      发布密码
-                      <input type="password" value={rtmpsPassword} onChange={(event) => setRtmpsPassword(event.target.value)} className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2.5 py-2 text-xs font-normal" placeholder="只在本次请求使用" autoComplete="new-password" />
-                    </label>
-                  </div>
-                  <label className="block text-xs font-semibold text-slate-700">
-                    Streaming control token（生产环境必填，本地 harness bypass 可留空）
-                    <input type="password" value={streamingControlToken} onChange={(event) => setStreamingControlToken(event.target.value)} className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2.5 py-2 text-xs font-normal" placeholder="OPENTALKING_STREAMING_CONTROL_TOKEN" autoComplete="off" />
-                  </label>
-                  <div className="rounded-md border border-cyan-200 bg-cyan-50/70 p-2.5">
-                    <p className="text-xs font-semibold text-cyan-900">浏览器预览（HLS，保留 H.264/AAC）</p>
-                    <p className="mt-1 text-[11px] leading-relaxed text-cyan-800/80">RTMPS 发布后，浏览器通过 HLS 播放完整画面和声音。接收 Token 只在当前页面内存中使用。</p>
-                    <label className="mt-2 block text-xs font-semibold text-slate-700">
-                      HLS 播放地址（同源代理）
-                      <input value={hlsEndpoint} onChange={(event) => setHlsEndpoint(event.target.value)} className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2.5 py-2 text-xs font-normal" placeholder="/streaming/hls/live/rtmps-test/index.m3u8" autoComplete="off" />
-                    </label>
-                    <label className="mt-2 block text-xs font-semibold text-slate-700">
-                      浏览器接收 Token（格式：reader:读取密码）
-                      <input type="password" value={hlsToken} onChange={(event) => setHlsToken(event.target.value)} className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2.5 py-2 text-xs font-normal" placeholder="reader:读取密码" autoComplete="off" />
-                    </label>
-                  </div>
-                </div>
-              ) : null}
-            </section>
-
-            {!isReferenceVideoMode && effectiveModel === "fasterliveportrait" ? (
-              <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3">
-                <div className="flex items-center justify-between gap-3">
-                  <p className="text-sm font-semibold text-slate-800">FasterLivePortrait 参数</p>
-                  <button
-                    type="button"
-                    onClick={() => onFasterLivePortraitConfigChange({ ...DEFAULT_VIDEO_CREATION_FASTLIVEPORTRAIT_CONFIG })}
-                    className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:border-cyan-200 hover:text-cyan-700"
-                  >
-                    恢复默认
-                  </button>
-                </div>
-                <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
-                  {FASTERLIVEPORTRAIT_ANIMATION_REGION_OPTIONS.map((option) => (
-                    <button
-                      key={option.id}
-                      type="button"
-                      onClick={() => onFasterLivePortraitConfigChange({ ...fasterliveportraitConfig, animation_region: option.id })}
-                      className={`rounded-lg border px-2 py-2 text-xs font-semibold transition ${fasterliveportraitConfig.animation_region === option.id ? "border-cyan-300 bg-cyan-50 text-cyan-700" : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"}`}
-                    >
-                      {option.label}
-                    </button>
-                  ))}
-                </div>
-                <div className="mt-3 grid gap-3 md:grid-cols-2">
-                  {FASTERLIVEPORTRAIT_SLIDERS.map((control) => {
-                    const value = Number(fasterliveportraitConfig[control.key]);
-                    return (
-                      <label key={control.key} className="block rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600">
-                        <span className="flex items-center justify-between gap-2">
-                          <span>{control.label}</span>
-                          <input
-                            type="number"
-                            min={control.min}
-                            max={control.max}
-                            step={control.step}
-                            value={value}
-                            onChange={(event) => updateFasterLivePortraitNumber(control.key, event.target.value)}
-                            className="h-7 w-20 rounded-md border border-slate-200 bg-slate-50 px-2 text-right text-xs font-semibold text-slate-700 outline-none focus:border-cyan-300"
-                          />
-                        </span>
-                        <input
-                          type="range"
-                          min={control.min}
-                          max={control.max}
-                          step={control.step}
-                          value={value}
-                          onChange={(event) => updateFasterLivePortraitNumber(control.key, event.target.value)}
-                          className="mt-2 w-full accent-cyan-600"
-                        />
-                      </label>
-                    );
-                  })}
-                </div>
-                <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
-                  {FASTERLIVEPORTRAIT_SWITCHES.map((control) => (
-                    <label key={control.key} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700">
-                      <span className="truncate">{control.label}</span>
-                      <input
-                        type="checkbox"
-                        checked={Boolean(fasterliveportraitConfig[control.key])}
-                        onChange={(event) => updateFasterLivePortraitSwitch(control.key, event.target.checked)}
-                        className="h-4 w-4 shrink-0 accent-cyan-600"
-                      />
-                    </label>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-
-            {effectiveModel === "latentsync" && <p className="mt-3 rounded-lg border border-cyan-200 bg-cyan-50 p-3 text-xs text-cyan-800">LatentSync 使用服务端独立 Python 环境执行离线口型同步，需要形象包含参考视频。首次使用请配置 LATENTSYNC 路径；不支持实时推流。</p>}
-            </>}
-            {!isReferenceVideoMode ? (
-              <div className="mt-5">
-                <p className="text-sm font-semibold text-slate-800">音频来源</p>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {availableAudioSourceOptions.map((option) => (
-                    <button
-                      key={option.id}
-                      type="button"
-                      onClick={() => setAudioSource(option.id)}
-                      className={`rounded-lg border px-3 py-2 text-sm font-semibold transition ${audioSource === option.id ? "border-cyan-300 bg-cyan-50 text-cyan-700" : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"}`}
-                    >
-                      {option.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <div className="mt-5 rounded-lg border border-slate-200 bg-slate-50 p-4">
-                <p className="text-sm font-semibold text-slate-800">参考视频时长</p>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {REFERENCE_DURATION_OPTIONS.map((option) => (
-                    <button
-                      key={option.value}
-                      type="button"
-                      onClick={() => setReferenceDurationSec(option.value)}
-                      className={`rounded-lg border px-3 py-2 text-sm font-semibold transition ${referenceDurationSec === option.value ? "border-cyan-300 bg-cyan-50 text-cyan-700" : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"}`}
-                    >
-                      {option.label}
-                    </button>
-                  ))}
-                </div>
-                <div className="mt-4 flex items-center gap-3 rounded-lg border border-slate-200 bg-white p-3">
-                  {selectedAvatar ? (
-                    <>
-                      <img src={buildApiUrl(`/avatars/${encodeURIComponent(selectedAvatar.id)}/preview`)} alt={selectedAvatar.name ?? selectedAvatar.id} className="h-16 w-16 rounded-md border border-slate-200 object-cover" />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-semibold text-slate-900">{selectedAvatar.name ?? selectedAvatar.id}</span>
-                        <span className="block text-xs text-slate-500">FlashTalk 使用内部低能量驱动音频生成参考视频</span>
-                      </span>
-                    </>
-                  ) : (
-                    <span className="text-sm font-medium text-slate-500">请先在左侧选择或上传参考图片</span>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {!isReferenceVideoMode && audioSource === "upload" ? (
-              <label className="mt-4 block rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4 text-sm text-slate-700">
-                <span className="font-semibold">上传音频</span>
-                <span className="mt-1 block text-xs text-slate-500">支持 wav/mp3/m4a/webm 等 ffmpeg 可解码格式，服务端限制文件大小。</span>
-                <input type="file" accept="audio/*,.webm,.mp3,.wav,.m4a,.aac,.flac,.ogg" className="mt-3 block w-full text-xs" onChange={(event) => {
-                  const file = event.currentTarget.files?.[0] ?? null;
-                  setAudioFile(file);
-                  if (timelineMode && file) timeline.current?.addBlob(file, file.name, "audio");
-                }} />
-                {audioFile ? <span className="mt-2 block text-xs font-medium text-cyan-700">已选择：{audioFile.name}</span> : null}
-              </label>
-            ) : !isReferenceVideoMode && duoDialogSelected ? (
-              <div className="mt-4 space-y-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <p className="text-sm font-semibold text-slate-800">双人对话设置</p>
-                  <button type="button" onClick={addDuoDialogLine} className="rounded-lg border border-cyan-200 bg-cyan-50 px-3 py-1.5 text-xs font-semibold text-cyan-700 hover:bg-cyan-100">＋</button>
-                </div>
-                <div className="grid gap-3 lg:grid-cols-2">
-                  {(["left", "right"] as DuoDialogRole[]).map((role) => {
-                    const speaker = duoDialogSpeakers[role];
-                    const provider = (speaker.tts_provider || "edge") as TtsProviderExtended;
-                    const modelOptions = modelOptionsForProvider(provider);
-                    const voiceOptions = voiceOptionsForProvider(provider, speaker.tts_model, voiceCatalog);
-                    const voiceItems = speaker.voice && !voiceOptions.some((item) => item.id === speaker.voice)
-                      ? [{ id: speaker.voice, label: speaker.voice }, ...voiceOptions]
-                      : voiceOptions;
-                    return (
-                      <div key={role} className="rounded-lg border border-slate-200 bg-white p-3">
-                        <div className="flex items-center justify-between gap-3">
-                          <span className="text-sm font-semibold text-slate-800">{DUO_DIALOG_ROLE_LABELS[role]}</span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setDuoCloneTargetRole(role);
-                              setCloneOpen(true);
-                            }}
-                            className="rounded-lg border border-cyan-200 bg-cyan-50 px-2.5 py-1 text-xs font-semibold text-cyan-700 hover:bg-cyan-100"
-                          >
-                            复刻/添加
-                          </button>
-                        </div>
-                        <div className="mt-3 grid gap-2 sm:grid-cols-3">
-                          <label className="block text-xs font-medium text-slate-600">
-                            TTS
-                            <select value={provider} onChange={(event) => updateDuoDialogSpeakerProvider(role, event.target.value as TtsProviderExtended)} className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-sm">
-                              {TTS_PROVIDER_OPTIONS.map((item) => <option key={item} value={item}>{providerLabel(item)}</option>)}
-                            </select>
-                          </label>
-                          <label className="block text-xs font-medium text-slate-600">
-                            模型
-                            <select disabled={!modelOptions.length} value={speaker.tts_model || ""} onChange={(event) => updateDuoDialogSpeaker(role, { tts_model: event.target.value || undefined })} className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-sm disabled:bg-slate-100">
-                              {!modelOptions.length ? <option value="">默认</option> : modelOptions.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
-                            </select>
-                          </label>
-                          <label className="block text-xs font-medium text-slate-600">
-                            音色
-                            {provider === "openai_compatible" ? (
-                              <input disabled value="后端默认" className="mt-1.5 w-full rounded-lg border border-slate-200 bg-slate-100 px-2 py-2 text-sm text-slate-500" />
-                            ) : provider === "sambert" ? (
-                              <input disabled value="随模型" className="mt-1.5 w-full rounded-lg border border-slate-200 bg-slate-100 px-2 py-2 text-sm text-slate-500" />
-                            ) : voiceItems.length ? (
-                              <select value={speaker.voice || ""} onChange={(event) => updateDuoDialogSpeaker(role, { voice: event.target.value || undefined })} className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-sm">
-                                {voiceItems.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
-                              </select>
-                            ) : (
-                              <input value={speaker.voice || ""} onChange={(event) => updateDuoDialogSpeaker(role, { voice: event.target.value || undefined })} placeholder="输入 voice_id" className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-sm" />
-                            )}
-                          </label>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white p-3">
-                  <label className="block text-sm font-medium text-slate-700">
-                    间隔 ms
-                    <input type="number" min={0} max={5000} step={20} value={duoDialogGapMs} onChange={(event) => setDuoDialogGapMs(Math.max(0, Math.min(5000, Number(event.target.value) || 0)))} className="ml-2 w-28 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" />
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => void handlePreviewTts()}
-                    disabled={ttsPreviewing || duoDialogLines.some((line) => !line.text.trim())}
-                    className="rounded-lg border border-cyan-200 bg-cyan-50 px-3 py-1.5 text-xs font-semibold text-cyan-700 transition hover:bg-cyan-100 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {timelineMode ? (ttsPreviewing ? "生成中…" : "生成对话并加入音轨") : (ttsPreviewing ? "试听中..." : "试听对话")}
-                  </button>
-                </div>
-                <div className="space-y-3">
-                  {duoDialogLines.map((line, index) => (
-                    <div
-                      key={line.id}
-                      draggable
-                      onDragStart={() => setDraggingDuoLineId(line.id)}
-                      onDragOver={(event) => event.preventDefault()}
-                      onDrop={() => dropDuoDialogLine(line.id)}
-                      onDragEnd={() => setDraggingDuoLineId(null)}
-                      className={`grid gap-3 rounded-lg border bg-white p-3 transition md:grid-cols-[2.5rem_7rem_minmax(0,1fr)_6rem] md:items-center ${draggingDuoLineId === line.id ? "border-cyan-300 bg-cyan-50" : "border-slate-200"}`}
-                    >
-                      <button type="button" className="h-9 w-9 cursor-grab rounded-lg border border-slate-200 bg-slate-50 text-lg leading-none text-slate-400 active:cursor-grabbing" aria-label="拖拽排序">⋮⋮</button>
-                      <select value={line.role} onChange={(event) => updateDuoDialogLine(line.id, { role: event.target.value as DuoDialogRole })} className="rounded-lg border border-slate-200 bg-white px-2 py-2 text-sm font-semibold text-slate-700">
-                        <option value="left">左侧</option>
-                        <option value="right">右侧</option>
-                      </select>
-                      <textarea value={line.text} onChange={(event) => updateDuoDialogLine(line.id, { text: event.target.value })} rows={2} maxLength={DUO_DIALOG_LINE_MAX_CHARS} className="min-h-16 w-full resize-y rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-800" />
-                      <div className="flex justify-end gap-1">
-                        <span className="mr-1 rounded-md bg-blue-100 px-2 py-1.5 text-xs font-semibold text-blue-700">{index + 1}</span>
-                        <button type="button" onClick={() => moveDuoDialogLine(line.id, -1)} disabled={index === 0} className="h-8 w-8 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-600 disabled:opacity-40">↑</button>
-                        <button type="button" onClick={() => moveDuoDialogLine(line.id, 1)} disabled={index === duoDialogLines.length - 1} className="h-8 w-8 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-600 disabled:opacity-40">↓</button>
-                        <button type="button" onClick={() => removeDuoDialogLine(line.id)} disabled={duoDialogLines.length <= 1} className="h-8 w-8 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-600 disabled:opacity-40">×</button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : !isReferenceVideoMode ? (
-              <div className="mt-4 space-y-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
-                <label className="block text-sm font-medium text-slate-700">
-                  <span className="flex items-center justify-between gap-3">
-                    <span>口播文本</span>
-                    <span className="text-xs font-medium text-slate-400">{text.trim().length}/{VIDEO_CREATION_SCRIPT_MAX_CHARS}</span>
-                  </span>
-                  <textarea value={text} onChange={(event) => setText(event.target.value)} rows={5} maxLength={VIDEO_CREATION_SCRIPT_MAX_CHARS} className="mt-2 w-full resize-none rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" />
-                </label>
-                <div className="grid gap-3 md:grid-cols-3">
-                  <label className="block text-sm font-medium text-slate-700">
-                    TTS
-                    <select value={ttsProvider} onChange={(event) => onTtsProviderChange(event.target.value as TtsProviderExtended)} className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
-                      {(["edge", "dashscope", "cosyvoice", "sambert", "local_cosyvoice", "indextts", "local_f5_tts", "xiaomi_mimo", "openai_compatible"] as TtsProviderExtended[]).map((item) => <option key={item} value={item}>{providerLabel(item)}</option>)}
-                    </select>
-                  </label>
-                  <label className="block text-sm font-medium text-slate-700">
-                    模型
-                    <select disabled={ttsProvider === "edge" || ttsProvider === "openai_compatible"} value={ttsProvider === "edge" || ttsProvider === "openai_compatible" ? "" : qwenModel} onChange={(event) => onQwenModelChange(event.target.value)} className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm disabled:bg-slate-100">
-                      {qwenModelOptions.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
-                    </select>
-                  </label>
-                  <label className="block text-sm font-medium text-slate-700">
-                    音色
-                    {ttsProvider === "edge" ? (
-                      <select value={edgeVoice} onChange={(event) => onEdgeVoiceChange(event.target.value)} className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
-                        {EDGE_ZH_VOICES.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
-                      </select>
-                    ) : ttsProvider === "openai_compatible" ? (
-                      <input disabled value="后端 .env 默认音色" className="mt-2 w-full rounded-lg border border-slate-200 bg-slate-100 px-3 py-2 text-sm text-slate-500" />
-                    ) : (
-                      <select value={qwenVoice} onChange={(event) => onQwenVoiceChange(event.target.value)} className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
-                        {qwenVoiceOptions.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
-                      </select>
-                    )}
-                  </label>
-                </div>
-                {showIndexTTSControls ? (
-                  <div className="border-t border-slate-200 pt-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div>
-                        <p className="text-sm font-semibold text-slate-800">IndexTTS 语音情绪</p>
-                        <p className="mt-1 text-xs text-slate-500">控制语气、韵律和能量；音色仍由参考音频决定，视频表情由口型模型驱动。</p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIndexttsConfig(freshIndexTTSConfig());
-                          setIndexttsEmotionAudioFile(null);
-                          setActiveIndexTTSPresetLabel(null);
-                        }}
-                        className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:border-cyan-200 hover:text-cyan-700"
-                      >
-                        恢复默认
-                      </button>
-                    </div>
-                    <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                      {([
-                        { id: "voice", label: "跟随音色" },
-                        { id: "text", label: "文本情绪" },
-                        { id: "vector", label: "手动向量" },
-                        { id: "audio", label: "情绪音频" },
-                      ] as const).map((option) => (
-                        <button
-                          key={option.id}
-                          type="button"
-                          onClick={() => {
-                            setIndexttsConfig((current) => indexTTSEmotionModeConfig(current, option.id));
-                            setActiveIndexTTSPresetLabel(null);
-                          }}
-                          className={`rounded-lg border px-2 py-2 text-xs font-semibold transition ${indexttsConfig.emotion_mode === option.id ? "border-cyan-300 bg-cyan-50 text-cyan-700" : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"}`}
-                        >
-                          {option.label}
-                        </button>
-                      ))}
-                    </div>
-                    <div className={`mt-3 grid gap-3 ${showIndexTTSEmotionStrength ? "md:grid-cols-2" : ""}`}>
-                      {showIndexTTSEmotionStrength ? (
-                        <label className="block rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600">
-                          <span className="flex items-center justify-between gap-2">
-                            <span>情绪强度</span>
-                            <input
-                              type="number"
-                              min={0}
-                              max={1}
-                              step={0.05}
-                              value={numberOr(indexttsConfig.emo_alpha, 0.6)}
-                              onChange={(event) => updateIndexTTSNumber("emo_alpha", event.target.value)}
-                              className="h-7 w-20 rounded-md border border-slate-200 bg-slate-50 px-2 text-right text-xs font-semibold text-slate-700 outline-none focus:border-cyan-300"
-                            />
-                          </span>
-                          <input
-                            type="range"
-                            min={0}
-                            max={1}
-                            step={0.05}
-                            value={numberOr(indexttsConfig.emo_alpha, 0.6)}
-                            onChange={(event) => updateIndexTTSNumber("emo_alpha", event.target.value)}
-                            className="mt-2 w-full accent-cyan-600"
-                          />
-                        </label>
-                      ) : null}
-                      <label className="block rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600">
-                        <span className="flex items-center justify-between gap-2">
-                          <span>段间静音 ms</span>
-                          <input
-                            type="number"
-                            min={0}
-                            max={2000}
-                            step={20}
-                            value={numberOr(indexttsConfig.interval_silence_ms, 0)}
-                            onChange={(event) => updateIndexTTSNumber("interval_silence_ms", event.target.value)}
-                            className="h-7 w-20 rounded-md border border-slate-200 bg-slate-50 px-2 text-right text-xs font-semibold text-slate-700 outline-none focus:border-cyan-300"
-                          />
-                        </span>
-                        <input
-                          type="range"
-                          min={0}
-                          max={500}
-                          step={20}
-                          value={Math.min(500, numberOr(indexttsConfig.interval_silence_ms, 0))}
-                          onChange={(event) => updateIndexTTSNumber("interval_silence_ms", event.target.value)}
-                          className="mt-2 w-full accent-cyan-600"
-                        />
-                      </label>
-                    </div>
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      {INDEXTTS_EMOTION_PRESETS.map((preset) => (
-                        <button
-                          key={preset.label}
-                          type="button"
-                          onClick={() => applyIndexTTSEmotionPreset(preset)}
-                          className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${preset.label === activeIndexTTSPresetLabel ? "border-cyan-300 bg-cyan-50 text-cyan-700" : "border-slate-200 bg-white text-slate-600 hover:border-cyan-200 hover:text-cyan-700"}`}
-                        >
-                          {preset.label}
-                        </button>
-                      ))}
-                    </div>
-                    {indexttsConfig.emotion_mode === "text" ? (
-                      <label className="mt-3 block text-sm font-medium text-slate-700">
-                        情绪文本
-                        <textarea
-                          value={indexttsConfig.emo_text ?? ""}
-                          onChange={(event) => {
-                            setIndexttsConfig((current) => ({ ...current, emo_text: event.target.value }));
-                            setActiveIndexTTSPresetLabel(null);
-                          }}
-                          rows={2}
-                          maxLength={240}
-                          className="mt-2 w-full resize-none rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
-                        />
-                      </label>
-                    ) : null}
-                    {indexttsConfig.emotion_mode === "audio" ? (
-                      <label className="mt-3 block rounded-lg border border-slate-200 bg-white px-3 py-3 text-sm font-medium text-slate-700">
-                        情绪音频
-                        <input
-                          type="file"
-                          accept="audio/*,.webm,.mp3,.wav,.m4a,.aac,.flac,.ogg"
-                          className="mt-2 block w-full text-xs"
-                          onChange={(event) => {
-                            setIndexttsEmotionAudioFile(event.currentTarget.files?.[0] ?? null);
-                            setActiveIndexTTSPresetLabel(null);
-                          }}
-                        />
-                        {indexttsEmotionAudioFile ? (
-                          <span className="mt-2 block truncate text-xs font-medium text-cyan-700">已选择：{indexttsEmotionAudioFile.name}</span>
-                        ) : null}
-                      </label>
-                    ) : null}
-                    {indexttsConfig.emotion_mode === "vector" ? (
-                      <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                        {INDEXTTS_EMOTION_VECTOR_CONTROLS.map((control) => {
-                          const value = numberOr(indexttsConfig.emo_vector?.[control.index], 0);
-                          return (
-                            <label key={control.key} className="block rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600">
-                              <span className="flex items-center justify-between gap-2">
-                                <span>{control.label}</span>
-                                <input
-                                  type="number"
-                                  min={0}
-                                  max={1}
-                                  step={0.05}
-                                  value={value}
-                                  onChange={(event) => updateIndexTTSVector(control.index, event.target.value)}
-                                  className="h-7 w-20 rounded-md border border-slate-200 bg-slate-50 px-2 text-right text-xs font-semibold text-slate-700 outline-none focus:border-cyan-300"
-                                />
-                              </span>
-                              <input
-                                type="range"
-                                min={0}
-                                max={1}
-                                step={0.05}
-                                value={value}
-                                onChange={(event) => updateIndexTTSVector(control.index, event.target.value)}
-                                className="mt-2 w-full accent-cyan-600"
-                              />
-                            </label>
-                          );
-                        })}
-                        <label className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700">
-                          <span>随机风格</span>
-                          <input
-                            type="checkbox"
-                            checked={Boolean(indexttsConfig.use_random)}
-                            onChange={(event) => {
-                              setIndexttsConfig((current) => ({ ...current, use_random: event.target.checked }));
-                              setActiveIndexTTSPresetLabel(null);
-                            }}
-                            className="h-4 w-4 shrink-0 accent-cyan-600"
-                          />
-                        </label>
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-cyan-200 bg-cyan-50 p-3 text-sm text-cyan-800">
-                  <span>复刻音色：已有 {cloneVoiceCount} 个复刻音色，当前使用 {selectedVoiceLabel || "未选择"}</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDuoCloneTargetRole(null);
-                      setCloneOpen(true);
-                    }}
-                    className="rounded-lg bg-cyan-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-cyan-500"
-                  >
-                    录制/上传复刻
-                  </button>
-                </div>
-                {canPreviewTts ? (
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white p-3">
-                    <span className="text-xs font-medium text-slate-500">{timelineMode ? "音频将追加在音轨末尾。" : "试听当前文本、模型和音色后再生成视频。"}</span>
-                    <button
-                      type="button"
-                      onClick={() => void handlePreviewTts()}
-                      disabled={ttsPreviewing || !text.trim()}
-                      className="rounded-lg border border-cyan-200 bg-cyan-50 px-3 py-1.5 text-xs font-semibold text-cyan-700 transition hover:bg-cyan-100 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {timelineMode ? (ttsPreviewing ? "生成中…" : "生成口播并加入音轨") : (ttsPreviewing ? "试听中..." : "试听口播")}
-                    </button>
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-
-            {!audioPanel && <>
+            {generationSettings}
+            {isReferenceVideoMode ? referenceDuration : audioSourcePicker}
+            {audioEditor}
             <div className="mt-5 flex flex-wrap items-center gap-3">
               <button type="button" disabled={generating || !selectedAvatar || !availableVideoModels.length} onClick={() => void handleGenerate()} className="rounded-lg bg-slate-950 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50">
                 {generating ? "生成中..." : "生成并保存"}
               </button>
               {result ? <span className="text-sm font-medium text-emerald-700">已保存到资产库</span> : null}
             </div>
-            {effectiveModel === "latentsync" && videoJobStatus && <div role="status" className="mt-4 flex items-center justify-between rounded-lg border border-cyan-200 bg-cyan-50 p-3 text-sm text-cyan-800"><span>LatentSync：{videoJobStatus.status === "generating" ? "推理中（包含排队等待）" : videoJobStatus.status}</span>{generating && <button type="button" onClick={() => void stopActiveVideoJobs()} className="rounded-md border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700">停止生成</button>}</div>}
-            {publishRtmps && (videoJobStatus || rtmpsJobStatus) ? (
-              <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
-                {generating ? (
-                  <button type="button" onClick={() => void stopActiveVideoJobs()} className="mb-3 rounded-md border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50">
-                    停止生成与发布
-                  </button>
-                ) : null}
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <div>
-                    <span className="font-semibold text-slate-800">生成状态：</span>
-                    {videoJobStatus?.status ?? "queued"}
-                    <span className="ml-2">{Math.round(videoJobStatus?.generated_duration_ms ?? 0)} ms</span>
-                  </div>
-                  <div>
-                    <span className="font-semibold text-slate-800">RTMPS：</span>
-                    {rtmpsJobStatus?.status ?? "waiting_source"}
-                    <span className="ml-2">{Math.round(rtmpsJobStatus?.published_duration_ms ?? 0)} ms</span>
-                  </div>
-                  <div>缓冲：{Math.round(rtmpsJobStatus?.buffer_duration_ms ?? 0)} ms</div>
-                  <div>媒体帧：{rtmpsJobStatus?.sent_video ?? 0} / {rtmpsJobStatus?.sent_audio ?? 0}</div>
-                  <div>发送字节：{Math.round((rtmpsJobStatus?.bytes_sent ?? 0) / 1024)} KB</div>
-                  <div className={rtmpsJobStatus?.dropped_chunks ? "font-semibold text-red-700" : ""}>丢弃分片：{rtmpsJobStatus?.dropped_chunks ?? 0}</div>
-                </div>
-                {rtmpsJobStatus?.last_error ? <p className="mt-2 text-red-700">错误：{rtmpsJobStatus.last_error}</p> : null}
-              </div>
-            ) : null}
-            {publishRtmps && (videoJobStatus || rtmpsJobStatus) ? (
-              <section className="mt-4 rounded-lg border border-cyan-200 bg-cyan-50/60 p-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-sm font-semibold text-cyan-950">浏览器视频和音频预览</p>
-                    <p className="mt-1 text-xs leading-relaxed text-cyan-900/75">链路：RTMPS H.264/AAC → HLS fMP4 → 浏览器播放器。优化后首帧通常约 1～3 秒。</p>
-                  </div>
-                  <button type="button" onClick={toggleHlsPreview} className={`rounded-md px-3 py-1.5 text-xs font-semibold text-white ${hlsPreviewActive ? "bg-slate-700 hover:bg-slate-600" : "bg-cyan-700 hover:bg-cyan-600"}`}>
-                    {hlsPreviewActive ? "停止浏览器预览" : "开始浏览器预览"}
-                  </button>
-                </div>
-                {hlsPreviewActive ? (
-                  <div className="mt-3">
-                    <HlsVideoPlayer
-                      key={videoJobStatus?.job_id ?? "pending-video-job"}
-                      src={hlsEndpoint}
-                      token={hlsToken}
-                      playbackMode="once"
-                      streamEnded={hlsStreamEnded}
-                      onStateChange={handleHlsPlayerState}
-                    />
-                    <p className="mt-2 text-xs text-cyan-900/75">
-                      HLS 状态：{hlsPlayerState === "playing"
-                        ? "播放中（画面和声音）"
-                        : hlsPlayerState === "ready"
-                          ? "已就绪，请点击视频播放"
-                          : hlsPlayerState === "loading"
-                            ? "加载中"
-                            : hlsPlayerState === "ended"
-                              ? "发布完成，预览结束（请查看下方 MP4）"
-                              : hlsPlayerState === "error"
-                                ? "失败"
-                                : "未启动"}
-                    </p>
-                  </div>
-                ) : (
-                  <p className="mt-3 text-xs text-cyan-900/75">点击“生成并保存”后会自动启动 HLS；播放器会等待 RTMPS 流上线并自动播放画面和声音。</p>
-                )}
-              </section>
-            ) : null}
+            {generationStatus}
             {result ? (
               <div data-testid="video-creation-result-panel" className="mt-6 rounded-lg border border-slate-200 bg-slate-50 p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -2000,29 +2111,19 @@ export function VideoCreationWorkspace({
                     <button type="button" onClick={onGoAssetLibrary} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-cyan-200 hover:text-cyan-700">去资产库查看</button>
                   </div>
                 </div>
-                {timelineMode ? (
-                  <p className="mt-3 text-xs text-slate-500">可在中间时间线中选择生成视频，使用统一画布预览。</p>
-                ) : (
-                  <video src={buildApiDownloadUrl(result.download_url)} className={`mt-3 mx-auto rounded-lg bg-slate-950 object-contain ${selectedVideoOutputSize.previewClassName}`} controls preload="metadata" />
-                )}
+                <video src={buildApiDownloadUrl(result.download_url)} className={`mt-3 mx-auto rounded-lg bg-slate-950 object-contain ${selectedVideoOutputSize.previewClassName}`} controls preload="metadata" />
                 <div className="mt-3 rounded-lg bg-white p-3 text-xs text-slate-600">
                   <p className="font-semibold text-slate-800">{result.title}</p>
                   <p className="mt-1 break-all font-mono text-[11px]">{result.path}</p>
                 </div>
               </div>
             ) : null}
-            </>}
           </div>
         </section>
 
-        <aside className={`flex min-h-0 flex-col overflow-y-auto rounded-lg border border-slate-200 bg-white p-4 shadow-sm ${timelineMode ? "xl:col-start-2 xl:row-start-1" : ""}`}>
+        <aside className="flex min-h-0 flex-col overflow-y-auto rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
           <p className="text-xs font-medium text-slate-500">Composition</p>
-          <h2 className="mt-1 text-base font-semibold text-slate-950">{timelineMode ? "画面与时间线" : "构图设置"}</h2>
-          {timelineMode ? (
-            <VideoTimeline key={selectedAvatar?.id ?? "empty"} avatarId={selectedAvatar?.id ?? ""} ref={timeline}
-              renderedVideo={result && result.avatar_id === selectedAvatar?.id ? { id: result.id, name: result.title, kind: "video", url: buildApiDownloadUrl(result.download_url) } : undefined} backgroundUrl={selectedVideoBackground?.kind === "image" ? sceneBackgroundUrl(selectedVideoBackground) : undefined} previewClassName={selectedVideoOutputSize.previewClassName} backgroundColor={selectedScene?.background_color} avatarLayer={videoAvatarPreviewLayer ?? undefined} compositionControls={compositionControls} outputSizeLabel={`${selectedVideoOutputSize.width}×${selectedVideoOutputSize.height}`} />
-          ) : (
-            <>
+          <h2 className="mt-1 text-base font-semibold text-slate-950">构图设置</h2>
           <div className="mt-4 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-950 p-3">
             <div className="mb-2 flex items-center justify-between gap-3">
               <div>
@@ -2071,21 +2172,10 @@ export function VideoCreationWorkspace({
             </div>
           </div>
               {compositionControls}
-            </>
-          )}
         </aside>
       </div>
 
-      {cloneOpen ? (
-        <>
-          <button type="button" className="fixed inset-0 z-[55] bg-slate-900/20 backdrop-blur-[2px]" aria-label="关闭音色复刻" onClick={() => setCloneOpen(false)} />
-          <aside className="fixed inset-y-0 right-0 z-[56] flex w-[min(100vw,28rem)] shadow-2xl shadow-slate-300/70">
-            <div className="h-full max-h-[100dvh] flex-1 overflow-y-auto border-l border-slate-200 bg-slate-50 p-4 sm:p-5">
-              <BailianVoiceClone onSuccess={handleVoiceCloned} onClose={() => setCloneOpen(false)} />
-            </div>
-          </aside>
-        </>
-      ) : null}
+      {cloneDrawer}
     </main>
   );
 }

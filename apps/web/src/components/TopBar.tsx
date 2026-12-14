@@ -109,7 +109,7 @@ export function TopBar({
         {[
           ["realtime", "实时对话"],
           ["videoCreation", "视频创作"],
-          ["videoTimeline", "时间线制作"],
+          ["videoTimeline", "离线视频制作"],
           ["videoClone", "视频克隆"],
           ["assetLibrary", "资产库"],
           ["streaming", "流媒体"],

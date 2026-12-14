@@ -1,17 +1,25 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useReducer, useRef, useState, type ReactNode } from "react";
 import { buildApiUrl } from "../lib/api";
-import { TimelineTracks } from "./TimelineTracks";
-import { FRAME, clipEnd, emptyHistory, newClipId, sourceTime, timelineReducer, type TimelineSource } from "../lib/timelineEditing";
+import { TimelineTracks, formatTimelineTime } from "./TimelineTracks";
+import { FRAME, clipEnd, emptyHistory, newClipId, replaceNarration, sourceTime, timelineReducer, type NarrationClip, type TimelineSource } from "../lib/timelineEditing";
+
+export type NarrationAudio = { id: string; name: string; blob: Blob; playbackRate: number };
 
 export type TimelineEditor = {
   add: (source: TimelineSource) => void;
   addBlob: (blob: Blob, name: string, kind: TimelineSource["kind"]) => void;
+  setNarration: (segments: NarrationAudio[]) => Promise<void>;
+  removeNarration: (id: string) => void;
+  pause: () => void;
 };
 
 type Props = {
   avatarId: string;
-  renderedVideo?: TimelineSource;
-  compositionControls: ReactNode;
+  audioPanel: ReactNode;
+  assetPanel: ReactNode;
+  projectTitle: ReactNode;
+  generationAction: ReactNode;
+  aspectControl: ReactNode;
   outputSizeLabel: string;
   previewClassName: string;
   backgroundColor?: string;
@@ -43,20 +51,46 @@ function readDuration(source: TimelineSource, signal: AbortSignal): Promise<numb
   });
 }
 
-const button = "rounded border border-slate-200 bg-white px-2 py-1 text-xs hover:border-cyan-500 disabled:opacity-40";
+const button = "timeline-button";
+
+async function readWaveform(blob: Blob) {
+  const context = new AudioContext();
+  try {
+    const buffer = await context.decodeAudioData(await blob.arrayBuffer());
+    const data = buffer.getChannelData(0);
+    const count = Math.min(1024, data.length);
+    return Array.from({ length: count }, (_, index) => {
+      const start = Math.floor(index * data.length / count);
+      const end = Math.floor((index + 1) * data.length / count);
+      let peak = 0;
+      for (let sample = start; sample < end; sample++) peak = Math.max(peak, Math.abs(data[sample]));
+      return peak;
+    });
+  } finally {
+    void context.close().catch(() => undefined);
+  }
+}
 
 export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTimeline({
-  avatarId, renderedVideo, previewClassName, backgroundColor, backgroundUrl, avatarLayer, compositionControls, outputSizeLabel,
+  avatarId, previewClassName, backgroundColor, backgroundUrl, avatarLayer, outputSizeLabel,
+  audioPanel, assetPanel, projectTitle, generationAction, aspectControl,
 }, ref) {
   const [history, dispatch] = useReducer(timelineReducer, emptyHistory);
   const clips = history.present;
   const duration = Math.max(0, ...clips.map(clipEnd));
   const [track, setTrack] = useState(0);
+  const [locked, setLocked] = useState<number[]>([]);
+  const lockedTracks = useRef<number[]>([]);
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(0);
   const [imports, setImports] = useState<TimelineSource[]>([]);
+  const [volume, setVolume] = useState(1);
+  const [waveforms, setWaveforms] = useState<Record<string, number[]>>({});
+  const [posters, setPosters] = useState<Record<string, string>>({});
+  const posterSources = useRef(new Set<string>());
+  const canvas = useRef<HTMLDivElement>(null);
   const media = useRef(new Map<string, HTMLMediaElement>());
   const session = useRef<AbortController | null>(null);
   const urls = useRef(new Set<string>());
@@ -75,8 +109,12 @@ export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTim
 
   const append = useCallback((source: TimelineSource, imported = false) => {
     const signal = session.current?.signal;
-    if (!signal || signal.aborted) return;
+    if (!signal || signal.aborted) return false;
     const lane = source.kind === "audio" ? 2 : track;
+    if (locked.includes(lane)) {
+      setError("目标轨道已锁定，请解锁后再添加素材。");
+      return false;
+    }
     setPending(count => count + 1);
     setError("");
     // Resolve metadata in selection order so a short file cannot overtake an earlier action.
@@ -103,15 +141,76 @@ export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTim
         if (!signal.aborted) setPending(count => count - 1);
       }
     });
-  }, [track]);
+    return true;
+  }, [locked, track]);
+
+  const cacheWaveform = useCallback((blob: Blob, url: string, signal: AbortSignal) => {
+    if (typeof AudioContext === "undefined") return;
+    void readWaveform(blob).then((peaks) => {
+      if (!signal.aborted && urls.current.has(url)) setWaveforms((current) => ({ ...current, [url]: peaks }));
+    }).catch(() => { /* Some playable formats cannot be decoded by Web Audio. */ });
+  }, []);
 
   const addBlob = useCallback((blob: Blob, name: string, kind: TimelineSource["kind"]) => {
-    if (!session.current || session.current.signal.aborted) return;
+    const signal = session.current?.signal;
+    if (!signal || signal.aborted) return;
     const url = URL.createObjectURL(blob);
     urls.current.add(url);
-    append({ id: newClipId(), url, name, kind }, true);
-  }, [append]);
-  useImperativeHandle(ref, () => ({ add: append, addBlob }), [append, addBlob]);
+    if (!append({ id: newClipId(), url, name, kind }, true)) {
+      URL.revokeObjectURL(url);
+      urls.current.delete(url);
+      return;
+    }
+    if (kind === "audio") cacheWaveform(blob, url, signal);
+  }, [append, cacheWaveform]);
+
+  const setNarration = useCallback((segments: NarrationAudio[]) => {
+    const work = queue.current.then(async () => {
+      const signal = session.current?.signal;
+      if (!signal || signal.aborted) return;
+      if (lockedTracks.current.includes(2)) throw new Error("配音音轨已锁定，请先解锁。");
+      const created: string[] = [];
+      try {
+        const narration: NarrationClip[] = [];
+        for (const segment of segments) {
+          const url = URL.createObjectURL(segment.blob);
+          created.push(url);
+          urls.current.add(url);
+          const source = { id: newClipId(), kind: "audio" as const, name: segment.name, url };
+          const length = await readDuration(source, signal);
+          narration.push({
+            ...source, narrationId: segment.id, track: 2, start: 0, sourceStart: 0, sourceDuration: length,
+            duration: length / segment.playbackRate, playbackRate: segment.playbackRate,
+          });
+        }
+        if (signal.aborted) throw new Error("时间线已关闭。");
+        if (lockedTracks.current.includes(2)) throw new Error("配音音轨已锁定，请先解锁。");
+        setPlaying(false);
+        dispatch({ type: "edit", update: (current) => replaceNarration(current, narration) });
+        for (const [index, clip] of narration.entries()) cacheWaveform(segments[index].blob, clip.url, signal);
+      } catch (error) {
+        for (const url of created) {
+          URL.revokeObjectURL(url);
+          urls.current.delete(url);
+        }
+        throw error;
+      }
+    });
+    queue.current = work.catch(() => undefined);
+    return work;
+  }, [cacheWaveform]);
+
+  useImperativeHandle(ref, () => ({
+    add: append, addBlob, setNarration,
+    removeNarration: (id) => {
+      if (lockedTracks.current.includes(2) && clips.some((clip) => clip.narrationId === id)) {
+        throw new Error("配音音轨已锁定，请先解锁。");
+      }
+      setPlaying(false);
+      dispatch({ type: "edit", update: (current) => current.filter((clip) => clip.narrationId !== id) });
+    },
+    pause: () => setPlaying(false),
+  }), [append, addBlob, clips, setNarration]);
 
   function seek(next: number) {
     setPlaying(false);
@@ -132,11 +231,12 @@ export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTim
     return () => cancelAnimationFrame(frame);
   }, [playing, duration]);
 
+  const previewTime = duration > 0 && time >= duration ? Math.max(0, duration - FRAME / 2) : time;
   useEffect(() => {
     for (const clip of clips) {
       const element = media.current.get(clip.id);
       if (!element) continue;
-      const active = time >= clip.start && time < clipEnd(clip);
+      const active = previewTime >= clip.start && previewTime < clipEnd(clip);
       if (!playing || !active) element.pause();
       if (!active) continue;
       if (playing && element.playbackRate !== clip.playbackRate) {
@@ -148,7 +248,7 @@ export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTim
           return;
         }
       }
-      const target = sourceTime(clip, time);
+      const target = sourceTime(clip, previewTime);
       if ((!playing || !element.seeking) && Math.abs(element.currentTime - target) > (playing ? 0.12 : 0.001)) element.currentTime = target;
       if (playing && element.paused) {
         void element.play().catch((reason: Error) => {
@@ -158,55 +258,129 @@ export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTim
         });
       }
     }
-  }, [clips, playing, time]);
+  }, [clips, playing, previewTime]);
 
-  const active = clips.filter(clip => clip.kind === "video" && time >= clip.start && time < clipEnd(clip))
+  const active = clips.filter(clip => clip.kind === "video" && previewTime >= clip.start && previewTime < clipEnd(clip))
     .sort((a, b) => a.track - b.track).at(-1);
   const layer = {
     left: `${avatarLayer?.leftPct ?? 0}%`, top: `${avatarLayer?.topPct ?? 0}%`,
     width: `${avatarLayer?.widthPct ?? 100}%`, height: `${avatarLayer?.heightPct ?? 100}%`,
   };
 
-  return <section aria-label="画面与时间线编辑" className="mt-4 space-y-3">
-    <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-semibold">画布预览</h3><span className="text-xs text-slate-500">{outputSizeLabel}</span></div>
-    <div className={`relative mx-auto overflow-hidden rounded bg-slate-950 ${previewClassName}`} style={{ backgroundColor }}>
-      {backgroundUrl && <img src={backgroundUrl} alt="背景" className="absolute inset-0 h-full w-full object-cover" />}
-      {!active && avatarId && <img src={buildApiUrl(`/avatars/${encodeURIComponent(avatarId)}/preview`)} alt="形象预览" className="absolute object-contain" style={layer} />}
-      {clips.map(clip => {
-        const props = { src: clip.url, preload: "auto", ref: (node: HTMLMediaElement | null) => {
-          if (node) media.current.set(clip.id, node);
-          else media.current.delete(clip.id);
-        } };
-        return clip.kind === "audio" ? <audio key={clip.id} {...props} /> :
-          <video key={clip.id} {...props} muted playsInline hidden={clip.id !== active?.id} className="absolute object-contain" style={layer} />;
-      })}
+  function togglePlayback() {
+    if (playing) { setPlaying(false); return; }
+    if (!duration) return;
+    const start = time >= duration ? 0 : time;
+    clock.current = { time: start, now: performance.now() };
+    setTime(start);
+    setPlaying(true);
+  }
+
+  function stepToBoundary(direction: -1 | 1) {
+    const points = [...new Set([0, duration, ...clips.flatMap((clip) => [clip.start, clipEnd(clip)])])].sort((a, b) => a - b);
+    seek(direction < 0 ? [...points].reverse().find((point) => point < time - FRAME / 2) ?? 0
+      : points.find((point) => point > time + FRAME / 2) ?? duration);
+  }
+
+  function capturePoster(video: HTMLVideoElement, url: string) {
+    if (!video.videoWidth || posterSources.current.has(url)) return;
+    posterSources.current.add(url);
+    try {
+      const image = document.createElement("canvas");
+      image.width = 176;
+      image.height = 99;
+      image.getContext("2d")?.drawImage(video, 0, 0, image.width, image.height);
+      const poster = image.toDataURL("image/jpeg", 0.74);
+      setPosters((current) => ({ ...current, [url]: poster }));
+    } catch { /* Playback stays available for cross-origin video. */ }
+  }
+
+  function fullscreen() {
+    const target = canvas.current;
+    if (target?.requestFullscreen) void target.requestFullscreen().catch(() => setError("当前浏览器无法全屏预览。"));
+  }
+
+  return <main className="timeline-studio" aria-label="离线视频制作">
+    <header className="timeline-studio-header">
+      {projectTitle}
+      <div className="timeline-studio-actions">
+        <button type="button" className={button} aria-label="撤销" title="撤销" disabled={!history.past.length} onClick={() => { setPlaying(false); dispatch({ type: "undo" }); }}>↶</button>
+        <button type="button" className={button} aria-label="重做" title="重做" disabled={!history.future.length} onClick={() => { setPlaying(false); dispatch({ type: "redo" }); }}>↷</button>
+        <button type="button" className={button} disabled={!duration} onClick={togglePlayback}>{playing ? "暂停预览" : "▶ 预览"}</button>
+        {generationAction}
+      </div>
+    </header>
+    <div className="timeline-studio-grid">
+      {audioPanel}
+      <section className="timeline-studio-card timeline-preview-panel" aria-label="视频预览">
+        <header className="timeline-card-heading">
+          <h2><span className="timeline-heading-icon" aria-hidden="true">▣</span>视频预览</h2>
+          <div className="flex items-center gap-2">
+            <span className="hidden text-xs tabular-nums text-slate-500 sm:inline">{outputSizeLabel}</span>
+            {aspectControl}
+          </div>
+        </header>
+        <div ref={canvas} className="timeline-preview-stage">
+          <div className={`timeline-preview-canvas relative overflow-hidden ${previewClassName}`} style={{ backgroundColor }}>
+            {backgroundUrl && <img src={backgroundUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />}
+            {!active && avatarId && <img src={buildApiUrl(`/avatars/${encodeURIComponent(avatarId)}/preview`)} alt="形象预览" className="absolute object-contain" style={layer} />}
+            {!active && !avatarId && <div className="absolute inset-0 grid place-items-center text-sm text-slate-400">选择数字人形象后预览</div>}
+            {clips.map(clip => {
+              const props = { src: clip.url, preload: "auto", ref: (node: HTMLMediaElement | null) => {
+                if (node) media.current.set(clip.id, node);
+                else media.current.delete(clip.id);
+              } };
+              return clip.kind === "audio" ? <audio key={clip.id} {...props} ref={(node) => {
+                if (node) node.volume = volume;
+                props.ref(node);
+              }} /> : <video key={clip.id} {...props} muted playsInline hidden={clip.id !== active?.id}
+                onLoadedData={(event) => capturePoster(event.currentTarget, clip.url)} className="absolute object-contain" style={layer} />;
+            })}
+          </div>
+        </div>
+        <div className="timeline-transport">
+          <input aria-label="播放位置" className="w-full" type="range" min={0} max={duration || 1} step={FRAME} value={Math.min(time, duration)} disabled={!duration} onChange={event => seek(Number(event.target.value))} />
+          <div className="timeline-transport-controls">
+            <span className="text-xs tabular-nums text-slate-600">{formatTimelineTime(time)} / {formatTimelineTime(duration)}</span>
+            <div className="flex items-center gap-1">
+              <button type="button" className={button} aria-label="上一片段边界" title="上一片段边界" disabled={!duration} onClick={() => stepToBoundary(-1)}>◀▏</button>
+              <button type="button" className="timeline-play" aria-label={playing ? "暂停时间线" : "播放时间线"} disabled={!duration} onClick={togglePlayback}>{playing ? "Ⅱ" : "▶"}</button>
+              <button type="button" className={button} aria-label="下一片段边界" title="下一片段边界" disabled={!duration} onClick={() => stepToBoundary(1)}>▏▶</button>
+            </div>
+            <div className="flex items-center justify-end gap-1 sm:gap-2">
+              <button type="button" className={button} aria-label={volume ? "静音" : "取消静音"} onClick={() => setVolume(volume ? 0 : 1)}>{volume ? "◖))" : "◖×"}</button>
+              <input aria-label="预览音量" className="hidden w-14 sm:block" type="range" min={0} max={1} step={0.01} value={volume} onChange={(event) => setVolume(Number(event.target.value))} />
+              <button type="button" className={button} aria-label="全屏预览" title="全屏预览" onClick={fullscreen}>⛶</button>
+            </div>
+          </div>
+        </div>
+      </section>
+      {assetPanel}
     </div>
-    <div className="flex flex-wrap items-center gap-2">
-      <button type="button" className={button} disabled={!clips.length} onClick={() => {
-        if (playing) { setPlaying(false); return; }
-        const start = time >= duration ? 0 : time;
-        clock.current = { time: start, now: performance.now() };
-        setTime(start);
-        setPlaying(true);
-      }}>{playing ? "暂停" : "播放时间线"}</button>
-      <button type="button" className={button} onClick={() => seek(0)}>回到起点</button>
-      <span className="text-xs tabular-nums">{time.toFixed(2)} / {duration.toFixed(2)} 秒</span>
-    </div>
-    <input aria-label="播放位置" className="w-full" type="range" min={0} max={duration || 1} step="0.01" value={Math.min(time, duration)} onChange={event => seek(Number(event.target.value))} />
-    <div className="flex flex-wrap items-center gap-2 text-xs">
-      <label>动作目标轨道 <select value={track} onChange={event => setTrack(Number(event.target.value))}><option value={0}>视频 1</option><option value={1}>视频 2</option></select></label>
-      <label className={button}>导入音频<input type="file" accept="audio/*" className="sr-only" onChange={event => {
-        const file = event.target.files?.[0];
-        if (file) addBlob(file, file.name, "audio");
-        event.target.value = "";
-      }} /></label>
-      {(renderedVideo ? [...imports, renderedVideo] : imports).map(source =>
-        <button type="button" key={source.id} className={button} onClick={() => append(source)}>＋ {source.name}</button>)}
-    </div>
-    {pending > 0 && <p role="status" className="text-xs">正在读取素材…</p>}
-    {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
-    <TimelineTracks clips={clips} time={time} onSeek={seek} onEditStart={() => setPlaying(false)} dispatch={dispatch} canUndo={history.past.length > 0} canRedo={history.future.length > 0} />
-    {!clips.length && <p className="text-xs text-slate-500">从形象素材库添加动作，或生成口播音频开始编排。</p>}
-    <details className="rounded-lg border p-3"><summary className="cursor-pointer text-sm font-semibold">画面构图</summary>{compositionControls}</details>
-  </section>;
+    <TimelineTracks clips={clips} time={time} onSeek={seek} onEditStart={() => setPlaying(false)} dispatch={dispatch}
+      posters={posters} waveforms={waveforms} showSecondVideo={track === 1} locked={locked}
+      onToggleLock={(lane) => {
+        const current = lockedTracks.current;
+        lockedTracks.current = current.includes(lane) ? current.filter((item) => item !== lane) : [...current, lane];
+        setLocked(lockedTracks.current);
+      }}
+      controls={<>
+        <label className="timeline-tool">添加到 <select aria-label="动作目标轨道" value={track} onChange={event => setTrack(Number(event.target.value))}><option value={0}>人物动作</option><option value={1}>视频 2</option></select></label>
+        <label className={button}>导入音频<input type="file" accept="audio/*" className="sr-only" onChange={event => {
+          const file = event.target.files?.[0];
+          if (file) addBlob(file, file.name, "audio");
+          event.target.value = "";
+        }} /></label>
+      </>}>
+      {pending > 0 && <p role="status" className="text-xs text-slate-500">正在读取素材…</p>}
+      {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
+      {imports.length > 0 && <details className="text-xs text-slate-600">
+        <summary className="cursor-pointer font-semibold">已导入的素材</summary>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {imports.map(source =>
+            <button type="button" key={source.id} className={button} onClick={() => append(source)}>＋ {source.name}</button>)}
+        </div>
+      </details>}
+    </TimelineTracks>
+  </main>;
 });
