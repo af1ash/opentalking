@@ -1,13 +1,28 @@
+html:has(.timeline-app-shell),
+body:has(.timeline-app-shell) {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.timeline-app-shell {
+  display: flex;
+  height: 100vh;
+  height: 100dvh;
+  flex-direction: column;
+  overflow: hidden;
+}
+
 .timeline-studio {
   --timeline-ruler: 42px;
   --timeline-row: 66px;
   display: flex;
+  min-height: 0;
   min-width: 0;
   flex: 1;
   flex-direction: column;
-  gap: 12px;
-  overflow-y: auto;
-  padding: 12px;
+  gap: clamp(6px, 1.7dvh, 12px);
+  overflow: hidden;
+  padding: clamp(6px, 1.7dvh, 12px);
   background: #f1f5f9;
   color: #0f172a;
 }
@@ -77,38 +92,27 @@
 
 .timeline-studio-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: stretch;
-  gap: 12px;
+  min-height: 0;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2.1fr) minmax(0, 1.15fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: inherit;
 }
 
-@media (min-width: 760px) and (max-width: 1099px) {
-  .timeline-studio-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .timeline-preview-panel { grid-column: 1 / -1; grid-row: 2; }
-}
-
-@media (min-width: 1100px) {
-  .timeline-studio-grid {
-    grid-template-columns: minmax(16rem, 1fr) minmax(0, 2.1fr) minmax(17rem, 1.15fr);
-    grid-template-rows: clamp(28rem, 59vh, 40rem);
-  }
-
-  .timeline-audio-panel,
-  .timeline-asset-panel { overflow: hidden; }
-  .timeline-panel-content { flex: 1; overflow-y: auto; }
-}
+.timeline-panel-switcher { display: none; }
 
 .timeline-audio-panel,
-.timeline-asset-panel,
-.timeline-preview-panel {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
+.timeline-asset-panel {
+  overflow: hidden;
 }
 
-.timeline-card-heading {
-  min-height: 48px;
+.timeline-studio-grid > .timeline-studio-card {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
 }
+
+.timeline-card-heading { min-height: 48px; flex-shrink: 0; }
 
 .timeline-card-heading h2 {
   display: flex;
@@ -123,8 +127,11 @@
 }
 
 .timeline-panel-content {
-  padding: 0 14px 14px;
   min-height: 0;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 14px 14px;
 }
 
 .timeline-button,
@@ -179,7 +186,7 @@
 
 .timeline-audio-panel[hidden] { display: none; }
 .timeline-audio-content { display: grid; align-content: start; gap: 8px; }
-.timeline-audio-footer { padding: 0 14px 14px; }
+.timeline-audio-footer { flex-shrink: 0; padding: 0 14px 14px; }
 .timeline-add-text { border-color: #a5f3fc; color: #0e7490; }
 
 .timeline-voice,
@@ -193,8 +200,8 @@
   background: #f8fafc;
 }
 
-.timeline-voice { gap: 8px; padding: 6px; border-color: #a5f3fc; background: #ecfeff; }
-.timeline-current-voice { display: grid; flex: 1; gap: 1px; min-width: 0; font-size: .75rem; }
+.timeline-voice { flex-wrap: wrap; gap: 8px; padding: 6px; border-color: #a5f3fc; background: #ecfeff; }
+.timeline-current-voice { display: grid; flex: 1; gap: 1px; min-width: 3rem; font-size: .75rem; }
 .timeline-current-voice strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #0f172a; }
 .timeline-current-voice span { color: #475569; font-size: .6875rem; }
 .timeline-voice-icon {
@@ -268,12 +275,12 @@
   font-weight: 600;
 }
 
-.timeline-preview-panel { padding-bottom: 8px; }
+.timeline-preview-panel { overflow: auto; overscroll-behavior: contain; padding-bottom: 8px; }
 
 .timeline-preview-stage {
   display: flex;
   min-height: 0;
-  flex: 1;
+  flex: 1 0 60px;
   align-items: center;
   justify-content: center;
   overflow: hidden;
@@ -290,13 +297,9 @@
 .timeline-preview-canvas.aspect-square { width: min(100%, 100cqh); }
 .timeline-preview-canvas:not(.aspect-video, .aspect-square) { width: min(100%, calc(100cqh * 9 / 16)); }
 
-@media (max-width: 1099px) {
-  .timeline-preview-stage { height: clamp(11rem, 48vw, 26rem); flex: 0 0 auto; }
-}
-
 .timeline-preview-stage:fullscreen { margin: 0; border: 0; background: #020617; }
 
-.timeline-transport { padding: 8px 14px 0; }
+.timeline-transport { flex-shrink: 0; padding: 8px 14px 0; }
 
 .timeline-transport-controls {
   display: grid;
@@ -329,6 +332,7 @@
 
 .timeline-asset-tabs {
   display: grid;
+  flex-shrink: 0;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
   margin: 0 14px 10px;
@@ -378,9 +382,9 @@
 .timeline-action-label { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-top: 3px; font-size: .75rem; }
 .timeline-rendered-asset { justify-content: space-between; flex-wrap: wrap; margin-top: 12px; padding: 8px; }
 
-.timeline-track-panel { flex-shrink: 0; overflow: hidden; }
+.timeline-track-panel { min-height: 0; max-height: 46%; overflow: auto; overscroll-behavior: contain; }
 .timeline-track-header { justify-content: flex-start; flex-wrap: wrap; border-bottom: 1px solid #e2e8f0; }
-.timeline-track-tools { border-left: 1px solid #e2e8f0; padding-left: 10px; }
+.timeline-track-tools { min-width: 0; border-left: 1px solid #e2e8f0; padding-left: 10px; }
 .timeline-zoom { flex-wrap: nowrap; margin-left: auto; }
 .timeline-zoom input { width: clamp(3rem, 9vw, 9rem); }
 .timeline-tool { display: inline-flex; align-items: center; gap: 4px; color: #475569; font-size: .75rem; white-space: nowrap; }
@@ -426,3 +430,25 @@
 .timeline-empty, .timeline-inspector, .timeline-track-status { padding: 7px 12px; color: #475569; font-size: .75rem; }
 .timeline-track-status:empty { display: none; }
 .timeline-inspector { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; border-top: 1px solid #e2e8f0; }
+
+@media (max-width: 959px), (max-height: 540px) {
+  .timeline-panel-switcher {
+    display: grid;
+    flex-shrink: 0;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .timeline-panel-switcher .timeline-button { padding-inline: 2px; }
+  .timeline-studio-grid { grid-template-columns: minmax(0, 1fr); }
+  .timeline-studio-header { gap: 6px; padding: 6px 8px; }
+  .timeline-track-panel { max-height: none; flex: 1; }
+
+  .timeline-studio:not([data-panel="audio"]) .timeline-audio-panel,
+  .timeline-studio:not([data-panel="preview"]) .timeline-preview-panel,
+  .timeline-studio:not([data-panel="assets"]) .timeline-asset-panel,
+  .timeline-studio:not([data-panel="tracks"]) .timeline-track-panel,
+  .timeline-studio[data-panel="tracks"] .timeline-studio-grid {
+    display: none;
+  }
+}

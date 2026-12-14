@@ -113,6 +113,8 @@ Read the page error first, then inspect API logs. If generation succeeded but pl
 
 ## Offline Video Production workspace
 
+The workspace fits the visible browser area. On narrow or short screens, use the panel buttons to switch between Video Preview, Audio Generation, Video Assets, and Timeline. Scroll within the panels to reach overflow content.
+
 The new **离线视频制作** (Offline Video Production) tab keeps the original Video Creation workspace available. Use the Avatar tab in the Video Assets panel to select an avatar and add actions. LiveTalk supplies the avatar and action catalogs. Local imports remain in the current page and are not uploaded.
 
 Preview the composition in the center and edit clips on the timeline below. The upper-right corner of the video preview contains the aspect ratio, resolution, and preview playback controls. The Composition tab in the Video Assets panel controls the background and avatar placement. The play button on each text card synthesizes speech for preview. **全部生成音频** (Generate All Audio) and the regenerate button on each card add narration and its asset metadata to the timeline. Choose the model on the right of the workspace header and click **生成与保存** (Generate and Save) to generate a video from the audio track. Add audio to the timeline before generating video. Add the finished asset to the timeline from the Video Assets panel.

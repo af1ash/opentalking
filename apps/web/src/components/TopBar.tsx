@@ -31,6 +31,15 @@ export type FlashtalkRecordPhase = "idle" | "recording" | "stopped";
 export type StudioWorkflow = "realtime" | "videoCreation" | "videoTimeline" | "videoClone" | "assetLibrary" | "streaming" | "runtimeConfig";
 export type ConversationViewMode = "studio" | "immersive";
 
+const WORKFLOW_OPTIONS = [
+  ["realtime", "实时对话"],
+  ["videoCreation", "视频创作"],
+  ["videoTimeline", "离线视频制作"],
+  ["videoClone", "视频克隆"],
+  ["assetLibrary", "资产库"],
+  ["streaming", "流媒体"],
+] as const;
+
 interface TopBarProps {
   connection: ConnectionStatus;
   workflow?: StudioWorkflow;
@@ -102,24 +111,17 @@ export function TopBar({
         className={
           immersiveChrome
             ? "hidden"
-            : "hidden items-center gap-1 rounded-lg bg-slate-100 p-1 md:flex"
+            : "hidden items-center gap-1 rounded-lg bg-slate-100 p-1 lg:flex"
         }
         aria-label="工作台模块"
       >
-        {[
-          ["realtime", "实时对话"],
-          ["videoCreation", "视频创作"],
-          ["videoTimeline", "离线视频制作"],
-          ["videoClone", "视频克隆"],
-          ["assetLibrary", "资产库"],
-          ["streaming", "流媒体"],
-        ].map(([id, label]) => {
+        {WORKFLOW_OPTIONS.map(([id, label]) => {
           const active = workflow === id;
           return (
             <button
               key={id}
               type="button"
-              onClick={() => onWorkflowChange?.(id as StudioWorkflow)}
+              onClick={() => onWorkflowChange?.(id)}
               className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
                 active
                   ? "bg-white text-cyan-700 shadow-sm"
@@ -141,18 +143,15 @@ export function TopBar({
       </nav>
 
       <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5 sm:gap-2">
-        <button
-          type="button"
-          onClick={() => onWorkflowChange?.("streaming")}
-          className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition md:hidden ${
-            workflow === "streaming"
-              ? "border-cyan-200 bg-cyan-50 text-cyan-700"
-              : "border-slate-200 bg-white text-slate-600 hover:border-cyan-200 hover:text-cyan-700"
-          }`}
-          aria-label="打开流媒体工作流"
+        <select
+          value={workflow}
+          onChange={(event) => onWorkflowChange?.(event.target.value as StudioWorkflow)}
+          className="h-8 min-w-0 max-w-[7.5rem] rounded-lg border border-slate-200 bg-white px-1.5 text-[11px] font-semibold text-slate-600 lg:hidden"
+          aria-label="切换工作台模块"
         >
-          流媒体
-        </button>
+          {WORKFLOW_OPTIONS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          <option value="runtimeConfig">API 配置</option>
+        </select>
         {workflow === "realtime" ? (
           <div className="hidden rounded-lg bg-slate-100 p-1 sm:flex" aria-label="实时对话视图">
             {[
@@ -242,7 +241,8 @@ export function TopBar({
           }`}
           title={runtimeConfigLoading ? "API 配置读取中" : runtimeConfigReady ? "API 配置已配置" : "API 配置未配置"}
         >
-          {runtimeConfigReady ? "API配置（已配置）" : "API配置（未配置）"}
+          <span className="sm:hidden">API 配置</span>
+          <span className="hidden sm:inline">{runtimeConfigReady ? "API配置（已配置）" : "API配置（未配置）"}</span>
         </button>
         <div
           className={`flex items-center gap-1.5 rounded-full border px-2 py-1 text-xs font-medium sm:px-2.5 ${PILL_COLORS[connection]}`}

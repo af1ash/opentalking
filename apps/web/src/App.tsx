@@ -2894,7 +2894,9 @@ export default function App() {
       && runtimeConfig.mem0?.embedder.api_key_set,
   );
   return (
-    <div className="min-h-screen bg-slate-100 text-slate-900 lg:h-screen lg:overflow-hidden">
+    <div className={`bg-slate-100 text-slate-900 ${workflow === "videoTimeline"
+      ? "timeline-app-shell"
+      : "min-h-screen lg:h-screen lg:overflow-hidden"}`}>
       <audio ref={audioRef} autoPlay playsInline className="hidden" />
       <TopBar
         connection={connection}
@@ -2976,7 +2978,7 @@ export default function App() {
           />
         </div>
       ) : (workflow === "videoCreation" || workflow === "videoTimeline") ? (
-        <div className="flex min-h-0 lg:h-[calc(100vh-3.5rem)]">
+        <div className={`flex min-h-0 ${workflow === "videoTimeline" ? "min-w-0 flex-1 overflow-hidden" : "lg:h-[calc(100vh-3.5rem)]"}`}>
           <VideoCreationWorkspace
             key={workflow}
             timelineMode={workflow === "videoTimeline"}

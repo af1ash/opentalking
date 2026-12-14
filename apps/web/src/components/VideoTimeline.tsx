@@ -53,6 +53,12 @@ function readDuration(source: TimelineSource, signal: AbortSignal): Promise<numb
 }
 
 const button = "timeline-button";
+const STUDIO_PANELS = [
+  ["preview", "视频预览"],
+  ["audio", "音频生成"],
+  ["assets", "视频素材"],
+  ["tracks", "时间线"],
+] as const;
 
 async function readWaveform(blob: Blob) {
   const context = new AudioContext();
@@ -79,6 +85,7 @@ export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTim
   const [history, dispatch] = useReducer(timelineReducer, emptyHistory);
   const clips = history.present;
   const duration = Math.max(0, ...clips.map(clipEnd));
+  const [studioPanel, setStudioPanel] = useState<(typeof STUDIO_PANELS)[number][0]>("preview");
   const [track, setTrack] = useState(0);
   const [locked, setLocked] = useState<number[]>([]);
   const lockedTracks = useRef<number[]>([]);
@@ -305,7 +312,7 @@ export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTim
     if (target?.requestFullscreen) void target.requestFullscreen().catch(() => setError("当前浏览器无法全屏预览。"));
   }
 
-  return <main className="timeline-studio" aria-label="离线视频制作">
+  return <main className="timeline-studio" aria-label="离线视频制作" data-panel={studioPanel}>
     <header className="timeline-studio-header">
       {projectTitle}
       <div className="timeline-studio-actions">
@@ -314,6 +321,10 @@ export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTim
         {generationAction}
       </div>
     </header>
+    <div className="timeline-panel-switcher" role="group" aria-label="离线制作面板">
+      {STUDIO_PANELS.map(([id, label]) => <button key={id} type="button" className={button}
+        aria-pressed={studioPanel === id} onClick={() => setStudioPanel(id)}>{label}</button>)}
+    </div>
     <div className="timeline-studio-grid">
       {audioPanel}
       <section className="timeline-studio-card timeline-preview-panel" aria-label="视频预览">
