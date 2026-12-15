@@ -1,5 +1,6 @@
 import { apiGet, apiPostForm, apiPostResponse, buildApiUrl, type ExportVideoItem } from "./api";
 import { FRAME, type NarrationSourceMetadata, type TimelineSource } from "./timelineEditing";
+import type { OfflineVideoProject } from "./offlineVideoProject";
 
 const route = "/offline-video/livetalk";
 
@@ -63,6 +64,8 @@ export function createLiveTalkVideo(input: {
   message: string;
   voiceId: string;
   timeline: string;
+  project: OfflineVideoProject;
+  projectMedia: readonly { key: string; blob: Blob }[];
 }): Promise<ExportVideoItem> {
   const form = new FormData();
   form.set("avatar_id", input.avatarId);
@@ -73,5 +76,7 @@ export function createLiveTalkVideo(input: {
   form.set("message", input.message);
   form.set("voice", input.voiceId);
   form.set("timeline", input.timeline);
+  form.set("project", JSON.stringify(input.project));
+  for (const { key, blob } of input.projectMedia) form.append("project_media", blob, key);
   return apiPostForm<ExportVideoItem>(`${route}/video`, form);
 }

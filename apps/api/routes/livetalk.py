@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import re
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -14,7 +16,7 @@ from pydantic import BaseModel, Field, field_validator
 from starlette.concurrency import run_in_threadpool
 
 from opentalking.core.config import Settings
-from opentalking.export_store import create_video_export_from_file
+from opentalking.export_store import PROJECT_MEDIA_KEY, create_video_export_from_file
 
 ROUTE = "/offline-video/livetalk"
 router = APIRouter(prefix=ROUTE, tags=["offline-video"])
@@ -263,6 +265,48 @@ async def generate_audio(body: SpeechRequest, request: Request):
     })
 
 
+def _parse_project(project_json: str, uploads: list[UploadFile], max_bytes: int):
+    if not project_json and not uploads:
+        return None, {}
+    try:
+        project = json.loads(project_json)
+        json.dumps(project, allow_nan=False)
+        if not isinstance(project, dict) or project.get("version") != 1:
+            raise ValueError("unsupported project version")
+        if not all(isinstance(project.get(key), dict) for key in ("avatar", "output", "composition", "timeline")):
+            raise ValueError("missing project settings")
+        if not isinstance(project.get("blocks"), list):
+            raise ValueError("missing script blocks")
+        editor = project["timeline"]
+        clips, imports = editor.get("clips"), editor.get("imports")
+        if not isinstance(clips, list) or not isinstance(imports, list) or not clips:
+            raise ValueError("invalid timeline")
+        needed = set()
+        for source in [*clips, *imports]:
+            if not isinstance(source, dict):
+                raise ValueError("invalid timeline source")
+            if source.get("origin") in {"local_file", "narration"}:
+                key = source.get("mediaKey")
+                if not isinstance(key, str) or not PROJECT_MEDIA_KEY.fullmatch(key):
+                    raise ValueError("missing project media key")
+                needed.add(key)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="离线视频配置无效。") from exc
+
+    media = {upload.filename: upload for upload in uploads}
+    if len(media) != len(uploads) or media.keys() != needed:
+        raise HTTPException(status_code=400, detail="离线视频配置与素材文件不匹配。")
+    if any(upload.size is None or upload.size <= 0 for upload in uploads):
+        raise HTTPException(status_code=400, detail="项目素材文件为空。")
+    if sum(upload.size or 0 for upload in uploads) > max_bytes:
+        raise HTTPException(status_code=413, detail="项目素材超过大小限制。")
+    project["mediaTypes"] = {}
+    for key, upload in media.items():
+        mime = (upload.content_type or "").split(";", 1)[0].lower().strip()
+        project["mediaTypes"][key] = mime if re.fullmatch(r"(?:audio|video)/[a-z0-9.+-]+", mime) else "application/octet-stream"
+    return project, {key: upload.file for key, upload in media.items()}
+
+
 @router.post("/video")
 async def generate_video(
     request: Request,
@@ -275,6 +319,8 @@ async def generate_video(
     message: str = Form(""),
     voice: str = Form("upload"),
     audio_file: UploadFile | None = File(None),
+    project: str = Form(""),
+    project_media: list[UploadFile] | None = File(None),
 ):
     settings = request.app.state.settings
     if model not in VIDEO_MODELS:
@@ -283,9 +329,15 @@ async def generate_video(
         raise HTTPException(status_code=400, detail="请先生成或导入音频。")
     if audio_file.size is not None and not 0 < audio_file.size <= settings.video_creation_audio_max_bytes:
         raise HTTPException(status_code=413, detail="上传的音频为空或超过大小限制。")
+    snapshot, media_files = _parse_project(project, project_media or [], settings.export_max_bytes)
 
     async with _client(settings) as client:
         live_avatar_id = await _resolve_avatar(client, settings, avatar_id, avatar_name)
+        if snapshot is not None:
+            snapshot["avatar"] = {**snapshot["avatar"], "id": live_avatar_id}
+            snapshot["title"] = title
+            snapshot["model"] = model
+            snapshot["voiceId"] = voice
         filename = audio_file.filename or "audio.wav"
         uploaded = _payload(await client.post("audio/upload", data={
             "model_name": "upload", "message": message, "voice": voice,
@@ -311,6 +363,7 @@ async def generate_video(
             item = await run_in_threadpool(
                 create_video_export_from_file, settings.exports_dir, source=path, mime_type="video/mp4",
                 kind="video_creation", title=title, duration_sec=duration if isinstance(duration, (int, float)) else None,
-                session_id=None, avatar_id=avatar_id, model=model, max_bytes=settings.export_max_bytes,
+                session_id=None, avatar_id=live_avatar_id if snapshot is not None else avatar_id,
+                model=model, max_bytes=settings.export_max_bytes, project=snapshot, project_media=media_files,
             )
     return {**item, "download_url": f"/exports/videos/{item['id']}/download"}

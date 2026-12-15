@@ -16,6 +16,7 @@ import { StreamingWorkspace } from "./components/StreamingWorkspace";
 import { TopBar, type ConversationViewMode, type StudioWorkflow } from "./components/TopBar";
 import { ToastStack, type ToastMessage, type ToastPlacement, type ToastTone } from "./components/ToastStack";
 import { AssetLibraryWorkspace, type AssetLibraryTab } from "./components/AssetLibraryWorkspace";
+import { loadOfflineVideoProject, type SavedOfflineVideo } from "./lib/offlineVideoProject";
 import { VideoCloneWorkspace } from "./components/VideoCloneWorkspace";
 import { playWithMutedFallback } from "./components/VideoBackground";
 // import { VideoFpsOverlay } from "./components/VideoFpsOverlay";
@@ -928,7 +929,12 @@ export default function App() {
     readStoredVideoCreationFasterLivePortraitConfig,
   );
   const [fasterliveportraitApplying, setFasterliveportraitApplying] = useState(false);
-  const [workflow, setWorkflow] = useState<StudioWorkflow>("realtime");
+  const [offlineProjectId, setOfflineProjectId] = useState(() =>
+    typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("offline_project"),
+  );
+  const [offlineProjectToLoad, setOfflineProjectToLoad] = useState(offlineProjectId);
+  const [savedOfflineVideo, setSavedOfflineVideo] = useState<SavedOfflineVideo | null>(null);
+  const [workflow, setWorkflow] = useState<StudioWorkflow>(offlineProjectId ? "videoTimeline" : "realtime");
 
   // Connection
   const [connection, setConnection] = useState<ConnectionStatus>("idle");
@@ -1130,6 +1136,29 @@ export default function App() {
       toastTimersRef.current.set(id, timer);
     }
   }, []);
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (workflow === "videoTimeline" && offlineProjectId) url.searchParams.set("offline_project", offlineProjectId);
+    else url.searchParams.delete("offline_project");
+    if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url);
+  }, [workflow, offlineProjectId]);
+
+  useEffect(() => {
+    if (workflow !== "videoTimeline" || !offlineProjectToLoad) return;
+    const controller = new AbortController();
+    void loadOfflineVideoProject(offlineProjectToLoad, controller.signal).then((data) => {
+      if (!controller.signal.aborted) setSavedOfflineVideo(data);
+    }).catch((error: unknown) => {
+      if (controller.signal.aborted) return;
+      setSavedOfflineVideo(null);
+      setOfflineProjectId(null);
+      notify(error instanceof Error ? error.message : "无法恢复离线视频配置。", "error");
+    }).finally(() => {
+      if (!controller.signal.aborted) setOfflineProjectToLoad(null);
+    });
+    return () => controller.abort();
+  }, [workflow, offlineProjectToLoad, notify]);
 
   const pauseToast = useCallback((id: string) => {
     const timer = toastTimersRef.current.get(id);
@@ -2912,6 +2941,7 @@ export default function App() {
         onInactiveModuleClick={(label) => notify(`${label}模块规划中。当前可用的是实时对话、视频克隆、数字人配置、语音驱动和导出能力。`, "info")}
         onConversationViewModeChange={setConversationViewMode}
         onWorkflowChange={(next) => {
+          if (next === "videoTimeline" && workflow !== "videoTimeline") setOfflineProjectToLoad(offlineProjectId);
           setWorkflow(next);
           if (next === "videoClone" && sessionIdRef.current) {
             notify("视频克隆不会复用当前实时对话链路；如需释放实时会话，请先返回实时对话停止会话。", "info");
@@ -2956,6 +2986,11 @@ export default function App() {
         <div className="flex min-h-0 lg:h-[calc(100vh-3.5rem)]">
           <AssetLibraryWorkspace
             refreshToken={assetLibraryRefreshKey}
+            onEditVideo={(id) => {
+              setOfflineProjectId(id);
+              setOfflineProjectToLoad(id);
+              setWorkflow("videoTimeline");
+            }}
             onNotify={notify}
             initialTab={assetLibraryTab}
             activeTabOverride={assetLibraryTab}
@@ -2979,9 +3014,12 @@ export default function App() {
         </div>
       ) : (workflow === "videoCreation" || workflow === "videoTimeline") ? (
         <div className={`flex min-h-0 ${workflow === "videoTimeline" ? "min-w-0 flex-1 overflow-hidden" : "lg:h-[calc(100vh-3.5rem)]"}`}>
-          <VideoCreationWorkspace
+          {workflow === "videoTimeline" && offlineProjectToLoad ? (
+            <p role="status" className="p-4 text-sm text-slate-600">正在恢复离线视频配置…</p>
+          ) : <VideoCreationWorkspace
             key={workflow}
             timelineMode={workflow === "videoTimeline"}
+            savedOfflineVideo={workflow === "videoTimeline" ? savedOfflineVideo : null}
             avatars={avatars}
             avatarId={avatarId}
             sceneBackgrounds={sceneBackgrounds}
@@ -2991,7 +3029,10 @@ export default function App() {
             onAvatarChange={handleAvatarChange}
             onAvatarUploaded={handleVideoCloneAvatarUploaded}
             onVoiceCloned={applyClonedVoice}
-            onExportCreated={() => setAssetLibraryRefreshKey((value) => value + 1)}
+            onExportCreated={(item) => {
+              setAssetLibraryRefreshKey((value) => value + 1);
+              if (workflow === "videoTimeline" && item.has_project) setOfflineProjectId(item.id);
+            }}
             onGoAssetLibrary={() => {
               if (workflow === "videoTimeline") setAssetLibraryTab("exports");
               setWorkflow("assetLibrary");
@@ -3010,7 +3051,7 @@ export default function App() {
             voiceCatalog={voiceCatalog}
             fasterliveportraitConfig={videoCreationFasterliveportraitConfig}
             onFasterLivePortraitConfigChange={handleVideoCreationFasterLivePortraitConfigChange}
-          />
+          />}
         </div>
       ) : workflow === "videoClone" ? (
         <div className="flex min-h-0 lg:h-[calc(100vh-3.5rem)]">

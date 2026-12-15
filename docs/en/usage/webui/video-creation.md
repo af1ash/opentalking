@@ -115,11 +115,13 @@ Read the page error first, then inspect API logs. If generation succeeded but pl
 
 The workspace fits the visible browser area. On wide screens, the timeline occupies the lower half of the workspace and its tracks adjust to the available height. On narrow or short screens, use the panel buttons to switch between Video Preview, Audio Generation, Video Assets, and Timeline. Scroll within the panels to reach overflow content.
 
-The new **离线视频制作** (Offline Video Production) tab keeps the original Video Creation workspace available. Use the Avatar tab in the Video Assets panel to select an avatar and add actions. LiveTalk supplies the avatar and action catalogs. Local imports remain in the current page and are not uploaded.
+The new **离线视频制作** (Offline Video Production) tab keeps the original Video Creation workspace available. Use the Avatar tab in the Video Assets panel to select an avatar and add actions. LiveTalk supplies the avatar and action catalogs.
 
 Preview the composition in the center and edit clips on the timeline below. The upper-right corner of the video preview contains the aspect ratio, resolution, and preview playback controls. The Composition tab in the Video Assets panel controls the background and avatar placement. The play button on each text card synthesizes speech for preview. **全部生成音频** (Generate All Audio) and the regenerate button on each card add narration and its asset metadata to the timeline. On the timeline toolbar, choose a model and click **生成与保存** (Generate and Save) to generate a video from the audio track. Add audio to the timeline before generating video. After generation succeeds, use the buttons next to Generate and Save to add the result to the timeline, download it, or open the asset library. A confirmation appears in the lower-right corner.
 
 Each text card has its own speech duration factor, emotion weight, and optional emotion reference. These settings apply to preview, single-card regeneration, and batch generation. With IndexTTS 2.5, a higher duration factor produces longer speech.
+
+Generate and Save writes `project.json` next to the exported video and archives generated narration and local imports in `project-media`. In the asset library, use Edit on an exported video to restore its avatar, model, narration settings, composition, output settings, and timeline. Refreshing the offline editor reloads the saved project for the current export.
 
 The timeline has two video tracks and one audio track. Clips append sequentially on their track. Drag clips to move them, including between the two video tracks; audio stays on its audio track. Drag either edge to trim or restore source media. Select **变速拉伸** (speed stretch) in the edge-operation selector to preserve the source in/out points while changing speed (0.1×–8×).
 

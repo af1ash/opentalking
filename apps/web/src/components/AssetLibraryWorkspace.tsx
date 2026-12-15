@@ -31,6 +31,7 @@ export type AssetLibraryTab = AssetTab;
 
 type AssetLibraryWorkspaceProps = {
   refreshToken?: number;
+  onEditVideo?: (id: string) => void;
   onNotify?: (message: string, tone?: "info" | "success" | "error") => void;
   initialTab?: AssetTab;
   activeTabOverride?: AssetTab | null;
@@ -244,6 +245,7 @@ function knowledgeDocumentViewUrl(document: KnowledgeDocument): string {
 }
 
 export function AssetLibraryWorkspace({
+  onEditVideo,
   refreshToken = 0,
   onNotify,
   initialTab = "exports",
@@ -1388,6 +1390,15 @@ export function AssetLibraryWorkspace({
                         <p className="mt-1 text-xs text-slate-500">{KIND_LABELS[item.kind]} · {formatDuration(item.duration_sec)} · {formatSize(item.size_bytes)} · {formatCreatedAt(item.created_at)}</p>
                       </div>
                       <div className="flex shrink-0 flex-wrap gap-2">
+                        {item.has_project && onEditVideo && (
+                          <button
+                            type="button"
+                            onClick={() => onEditVideo(item.id)}
+                            className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-cyan-200 hover:text-cyan-700"
+                          >
+                            编辑
+                          </button>
+                        )}
                         <a
                           href={buildApiDownloadUrl(item.download_url)}
                           download

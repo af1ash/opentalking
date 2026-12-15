@@ -6,12 +6,13 @@ import shutil
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO, Mapping
 
 UTC = timezone.utc
 
 _ALLOWED_KINDS = {"realtime_dialogue", "video_clone", "video_creation"}
 _SAFE_ID_RE = re.compile(r"^[a-zA-Z0-9_.-]{1,128}$")
+PROJECT_MEDIA_KEY = re.compile(r"^[0-9]{1,6}$")
 _MIME_EXTENSIONS = {
     "video/webm": ".webm",
     "video/mp4": ".mp4",
@@ -162,6 +163,8 @@ def create_video_export_from_file(
     model: str | None,
     max_bytes: int,
     created_at: str | None = None,
+    project: dict[str, Any] | None = None,
+    project_media: Mapping[str, BinaryIO] | None = None,
 ) -> dict[str, Any]:
     source_path = Path(source)
     size = source_path.stat().st_size
@@ -195,6 +198,20 @@ def create_video_export_from_file(
             "avatar_id": _normalize_optional_text(avatar_id),
             "model": _normalize_optional_text(model),
         }
+        if project is not None:
+            if project_media:
+                media_dir = target_dir / "project-media"
+                media_dir.mkdir()
+                for key, content in project_media.items():
+                    if not PROJECT_MEDIA_KEY.fullmatch(key):
+                        raise ValueError("invalid project media key")
+                    with (media_dir / key).open("xb") as target_file:
+                        shutil.copyfileobj(content, target_file, length=1024 * 1024)
+            (target_dir / "project.json").write_text(
+                json.dumps(project, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
+                encoding="utf-8",
+            )
+            item["has_project"] = True
         (target_dir / "metadata.json").write_text(
             json.dumps(item, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
@@ -235,6 +252,17 @@ def get_video_export(root: Path | str, export_id: str) -> dict[str, Any] | None:
     if metadata_path is None:
         return None
     return _read_metadata(metadata_path, _root(root))
+
+
+def get_video_export_project(root: Path | str, export_id: str) -> tuple[dict[str, Any], Path] | None:
+    metadata_path = _metadata_path_for_export(root, export_id)
+    if metadata_path is None:
+        return None
+    try:
+        project = json.loads(metadata_path.with_name("project.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return (project, metadata_path.parent) if isinstance(project, dict) else None
 
 
 def delete_video_export(root: Path | str, export_id: str) -> bool:

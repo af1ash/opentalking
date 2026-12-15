@@ -1,8 +1,9 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useReducer, useRef, useState, type ReactNode } from "react";
 import { TimelineTracks, formatTimelineTime } from "./TimelineTracks";
 import { MediaPoster } from "./MediaPoster";
-import { FRAME, clipEnd, emptyHistory, newClipId, replaceNarration, sourceTime, timelineReducer, type NarrationClip, type TimelineClip, type TimelineSource } from "../lib/timelineEditing";
+import { FRAME, clipEnd, emptyHistory, newClipId, replaceNarration, sourceTime, timelineReducer, type NarrationClip, type TimelineSource } from "../lib/timelineEditing";
 import type { LiveTalkAudio } from "../lib/livetalk";
+import type { EditableTimeline } from "../lib/offlineVideoProject";
 
 export type NarrationAudio = LiveTalkAudio & { id: string; name: string; text: string };
 
@@ -10,13 +11,14 @@ export type TimelineEditor = {
   add: (source: TimelineSource) => void;
   addBlob: (blob: Blob, name: string, kind: TimelineSource["kind"]) => void;
   setNarration: (segments: NarrationAudio[]) => Promise<void>;
-  getClips: () => readonly TimelineClip[];
+  getProjectTimeline: () => EditableTimeline;
   removeNarration: (id: string) => void;
   pause: () => void;
 };
 
 type Props = {
   avatarId: string;
+  initialTimeline?: EditableTimeline;
   avatarPosterUrl?: string | null;
   audioPanel: ReactNode;
   assetPanel: ReactNode;
@@ -81,21 +83,23 @@ async function readWaveform(blob: Blob) {
 }
 
 export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTimeline({
-  avatarId, avatarPosterUrl, previewClassName, backgroundColor, backgroundUrl, avatarLayer,
+  avatarId, avatarPosterUrl, initialTimeline, previewClassName, backgroundColor, backgroundUrl, avatarLayer,
   audioPanel, assetPanel, generationAction, previewControls,
 }, ref) {
-  const [history, dispatch] = useReducer(timelineReducer, emptyHistory);
+  const [history, dispatch] = useReducer(timelineReducer, {
+    ...emptyHistory, present: initialTimeline?.clips ?? [],
+  });
   const clips = history.present;
   const duration = Math.max(0, ...clips.map(clipEnd));
   const [studioPanel, setStudioPanel] = useState<(typeof STUDIO_PANELS)[number][0]>("preview");
-  const [track, setTrack] = useState(0);
-  const [locked, setLocked] = useState<number[]>([]);
-  const lockedTracks = useRef<number[]>([]);
+  const [track, setTrack] = useState(initialTimeline?.track ?? 0);
+  const [locked, setLocked] = useState<number[]>(initialTimeline?.locked ?? []);
+  const lockedTracks = useRef<number[]>(locked);
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(0);
-  const [imports, setImports] = useState<TimelineSource[]>([]);
+  const [imports, setImports] = useState<TimelineSource[]>(initialTimeline?.imports ?? []);
   const [volume, setVolume] = useState(1);
   const [waveforms, setWaveforms] = useState<Record<string, number[]>>({});
   const [posters, setPosters] = useState<Record<string, string>>({});
@@ -161,6 +165,19 @@ export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTim
     }).catch(() => { /* Some playable formats cannot be decoded by Web Audio. */ });
   }, []);
 
+  useEffect(() => {
+    const signal = session.current?.signal;
+    if (!initialTimeline || !signal || typeof AudioContext === "undefined") return;
+    const sources = new Set(initialTimeline.clips.filter((clip) => clip.kind === "audio").map((clip) => clip.url));
+    for (const url of sources) {
+      void fetch(url, { signal }).then(async (response) => {
+        if (!response.ok) throw new Error("无法读取音频");
+        const peaks = await readWaveform(await response.blob());
+        if (!signal.aborted) setWaveforms((current) => ({ ...current, [url]: peaks }));
+      }).catch(() => undefined);
+    }
+  }, [initialTimeline]);
+
   const addBlob = useCallback((blob: Blob, name: string, kind: TimelineSource["kind"]) => {
     const signal = session.current?.signal;
     if (!signal || signal.aborted) return;
@@ -215,7 +232,7 @@ export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTim
 
   useImperativeHandle(ref, () => ({
     add: append, addBlob, setNarration,
-    getClips: () => clips,
+    getProjectTimeline: () => ({ clips, imports, track, locked }),
     removeNarration: (id) => {
       if (lockedTracks.current.includes(2) && clips.some((clip) => clip.narrationId === id)) {
         throw new Error("配音音轨已锁定，请先解锁。");
@@ -224,7 +241,7 @@ export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTim
       dispatch({ type: "edit", update: (current) => current.filter((clip) => clip.narrationId !== id) });
     },
     pause: () => setPlaying(false),
-  }), [append, addBlob, clips, setNarration]);
+  }), [append, addBlob, clips, imports, track, locked, setNarration]);
 
   function seek(next: number) {
     setPlaying(false);

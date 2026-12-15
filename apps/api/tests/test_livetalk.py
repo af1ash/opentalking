@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
@@ -155,8 +156,59 @@ def test_video_uses_livetalk_audio_id_and_saves_local_export(monkeypatch, tmp_pa
         assert item["duration_sec"] == 3
         assert item["kind"] == "video_creation"
         assert api.get(item["download_url"]).content == b"test-mp4"
+        assert api.get(f"/exports/videos/{item['id']}/project").status_code == 404
 
     assert seen == ["avatar/retrieve", "audio/upload", "video/create", "video/stream"]
+
+
+def test_export_project_restores_settings_and_the_original_audio(monkeypatch, tmp_path):
+    requests = []
+
+    def upstream(request):
+        route = request.url.path.removeprefix("/digital-human/api/")
+        requests.append(route)
+        data = {
+            "avatar/retrieve": {"avatars": [{"id": AVATAR_ID, "name": "主播"}]},
+            "audio/upload": {"id": AUDIO_ID, "audio_file": "/mixed.wav"},
+            "video/create": {"id": VIDEO_ID, "video_file": "/video.mp4"},
+        }
+        if route == "video/stream":
+            return httpx.Response(200, content=b"mp4")
+        return httpx.Response(200, json={"status": "success", "data": data[route]})
+
+    clip = {"id": "clip", "origin": "narration", "mediaKey": "0", "start": 2, "sourceStart": 1, "playbackRate": 1.5}
+    project = {
+        "version": 1, "avatar": {"id": AVATAR_ID, "name": "主播"},
+        "output": {"aspectRatio": "9:16", "resolution": 720},
+        "composition": {"backgroundId": "background", "avatarAdjust": {"x": 10, "y": 0, "scale": 1}},
+        "blocks": [{"id": "text", "text": "原始文案", "duration_factor": 1.1, "emo_alpha": 0.4}],
+        "timeline": {"clips": [clip], "imports": [], "track": 0, "locked": [1]},
+    }
+    form = {"avatar_id": AVATAR_ID, "title": "初版", "voice": VOICE_ID, "project": json.dumps(project)}
+    mix = ("audio_file", ("mixed.wav", b"mixed", "audio/wav"))
+    source = ("project_media", ("0", b"original", "audio/wav"))
+    with _api(monkeypatch, tmp_path, upstream) as api:
+        missing = api.post(f"{ROUTE}/video", data=form, files=[mix])
+        assert missing.status_code == 400
+        assert requests == []
+
+        generated = api.post(f"{ROUTE}/video", data=form, files=[mix, source])
+        assert generated.status_code == 200, generated.text
+        item = generated.json()
+        assert item["has_project"] is True
+        export_dir = Path(item["path"]).parent
+        assert (export_dir / "recording.mp4").read_bytes() == b"mp4"
+        saved = json.loads((export_dir / "project.json").read_text(encoding="utf-8"))
+        assert saved["timeline"]["clips"] == [clip]
+        assert saved["blocks"] == project["blocks"]
+        assert saved["composition"] == project["composition"]
+        assert saved["voiceId"] == VOICE_ID
+        assert (export_dir / "project-media" / "0").read_bytes() == b"original"
+        assert api.get("/exports/videos").json()["items"][0]["has_project"] is True
+        url = f"/exports/videos/{item['id']}/project"
+        assert api.get(url).json() == {"video": item, "project": saved}
+        assert api.get(f"{url}/media/0").content == b"original"
+        assert api.get(f"{url}/media/1").status_code == 404
 
 
 def test_livetalk_error_envelope_is_not_treated_as_success(monkeypatch, tmp_path):

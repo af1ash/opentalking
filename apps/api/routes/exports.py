@@ -10,7 +10,9 @@ from opentalking.export_store import (
     create_video_export,
     delete_video_export,
     get_video_export,
+    get_video_export_project,
     list_video_exports,
+    PROJECT_MEDIA_KEY,
 )
 
 router = APIRouter(prefix="/exports", tags=["exports"])
@@ -104,6 +106,36 @@ async def download_export_video(export_id: str, request: Request) -> FileRespons
         raise HTTPException(status_code=404, detail="export file missing")
     filename = f"{item['id']}{path.suffix}"
     return FileResponse(path, media_type=str(item.get("mime_type") or "video/webm"), filename=filename)
+
+
+@router.get("/videos/{export_id}/project", response_model=None)
+async def get_export_project(export_id: str, request: Request) -> dict[str, object]:
+    root = _exports_root(request)
+    try:
+        item = get_video_export(root, export_id)
+        stored = get_video_export_project(root, export_id) if item and item.get("has_project") else None
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if item is None or stored is None:
+        raise HTTPException(status_code=404, detail="此视频没有可恢复的编辑配置。")
+    return {"video": _with_download_url(item), "project": stored[0]}
+
+
+@router.get("/videos/{export_id}/project/media/{media_key}", response_model=None)
+async def get_export_project_media(export_id: str, media_key: str, request: Request) -> FileResponse:
+    try:
+        stored = get_video_export_project(_exports_root(request), export_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if stored is None or not PROJECT_MEDIA_KEY.fullmatch(media_key):
+        raise HTTPException(status_code=404, detail="项目素材不存在。")
+    project, directory = stored
+    media_types = project.get("mediaTypes", {})
+    mime_type = media_types.get(media_key) if isinstance(media_types, dict) else None
+    path = directory / "project-media" / media_key
+    if not mime_type or not path.is_file() or not path.resolve().is_relative_to(directory):
+        raise HTTPException(status_code=404, detail="项目素材不存在。")
+    return FileResponse(path, media_type=mime_type, filename=media_key, headers={"X-Content-Type-Options": "nosniff"})
 
 
 @router.delete("/videos/{export_id}", response_model=None)

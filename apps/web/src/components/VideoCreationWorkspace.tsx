@@ -34,6 +34,7 @@ import {
 import { createLiveTalkVideo, getLiveTalkAvatars, getLiveTalkVoices, LIVETALK_VIDEO_MODELS, synthesizeLiveTalkAudio, type LiveTalkAvatar, type LiveTalkModel, type LiveTalkSpeechSettings, type LiveTalkVoice } from "../lib/livetalk";
 import { renderTimelineAudio } from "../lib/timelineAudio";
 import { serializeTimeline } from "../lib/timelineEditing";
+import { archiveProjectTimeline, restoreProjectTimeline, type NarrationBlock, type OfflineAspectRatio, type SavedOfflineVideo } from "../lib/offlineVideoProject";
 import type { VoiceCloneApplication } from "../lib/voiceCloneApply";
 import { modelLabel } from "../lib/modelLabels";
 import {
@@ -63,7 +64,7 @@ import { HlsVideoPlayer, type HlsPlayerState } from "./HlsVideoPlayer";
 
 export type VideoCreationAudioSource = "upload" | "tts_text" | "duo_dialog";
 type VideoCreationMode = "spoken_video" | "reference_video";
-type VideoCreationOutputAspect = "16:9" | "9:16" | "1:1";
+type VideoCreationOutputAspect = OfflineAspectRatio;
 
 type VoiceOpt = { id: string; label: string; targetModel?: string | null };
 type DuoDialogRole = DuoDialogLine["role"];
@@ -71,6 +72,7 @@ type DuoDialogSpeakers = Record<DuoDialogRole, DuoDialogSpeakerTTS>;
 
 type VideoCreationWorkspaceProps = {
   timelineMode?: boolean;
+  savedOfflineVideo?: SavedOfflineVideo | null;
   avatars: AvatarSummary[];
   avatarId: string;
   sceneBackgrounds: SceneBackgroundAsset[];
@@ -463,6 +465,7 @@ function sceneBackgroundUrl(background: SceneBackgroundAsset): string {
 
 export function VideoCreationWorkspace({
   timelineMode = false,
+  savedOfflineVideo,
   avatars,
   avatarId,
   sceneBackgrounds,
@@ -489,6 +492,18 @@ export function VideoCreationWorkspace({
   fasterliveportraitConfig,
   onFasterLivePortraitConfigChange,
 }: VideoCreationWorkspaceProps) {
+  const savedProject = savedOfflineVideo?.project;
+  const initialTimeline = useMemo(
+    () => savedOfflineVideo ? restoreProjectTimeline(savedOfflineVideo) : undefined,
+    [savedOfflineVideo],
+  );
+  const narrationBlocks = useRef<NarrationBlock[]>(savedProject?.blocks ?? []);
+  const updateNarrationBlocks = useCallback((blocks: NarrationBlock[]) => { narrationBlocks.current = blocks; }, []);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
   const [assetTab, setAssetTab] = useState<"avatars" | "composition">("avatars");
   const assetTabsId = useId();
@@ -501,10 +516,15 @@ export function VideoCreationWorkspace({
   }, [avatarPickerOpen]);
   const selectedAvatar = timelineMode ? null : avatars.find((avatar) => avatar.id === avatarId) ?? avatars[0] ?? null;
   const [liveTalkAvatars, setLiveTalkAvatars] = useState<LiveTalkAvatar[]>([]);
-  const [liveTalkAvatarId, setLiveTalkAvatarId] = useState("");
+  const [liveTalkAvatarId, setLiveTalkAvatarId] = useState(savedProject?.avatar.id ?? "");
   const [liveTalkAvatarsLoading, setLiveTalkAvatarsLoading] = useState(timelineMode);
   const [liveTalkAvatarError, setLiveTalkAvatarError] = useState("");
-  const liveTalkAvatar = liveTalkAvatars.find((avatar) => avatar.id === liveTalkAvatarId) ?? liveTalkAvatars[0] ?? null;
+  const restoredAvatar = useMemo(() => savedProject ? {
+    ...savedProject.avatar,
+    poster_url: buildApiUrl(`/offline-video/livetalk/avatars/${encodeURIComponent(savedProject.avatar.id)}/poster`),
+  } : null, [savedProject]);
+  const liveTalkAvatar = liveTalkAvatars.find((avatar) => avatar.id === liveTalkAvatarId)
+    ?? (restoredAvatar?.id === liveTalkAvatarId ? restoredAvatar : liveTalkAvatars[0]) ?? null;
   const activeAvatar = timelineMode ? liveTalkAvatar : selectedAvatar;
   const [creationMode, setCreationMode] = useState<VideoCreationMode>("spoken_video");
   const [referenceDurationSec, setReferenceDurationSec] = useState<(typeof REFERENCE_DURATION_OPTIONS)[number]["value"]>(10);
@@ -517,9 +537,9 @@ export function VideoCreationWorkspace({
   const [duoDialogSpeakers, setDuoDialogSpeakers] = useState<DuoDialogSpeakers>(() => duoDialogDefaultSpeakers(selectedAvatar, voiceCatalog));
   const [duoDialogGapMs, setDuoDialogGapMs] = useState(DEFAULT_DUO_DIALOG_GAP_MS);
   const [draggingDuoLineId, setDraggingDuoLineId] = useState<string | null>(null);
-  const [title, setTitle] = useState("数字人口播视频");
+  const [title, setTitle] = useState(savedProject?.title || "数字人口播视频");
   const [generating, setGenerating] = useState(false);
-  const [result, setResult] = useState<ExportVideoItem | null>(null);
+  const [result, setResult] = useState<ExportVideoItem | null>(savedOfflineVideo?.video ?? null);
   const [publishRtmps, setPublishRtmps] = useState(false);
   const [rtmpsEndpoint, setRtmpsEndpoint] = useState("rtmps://127.0.0.1:1936/live");
   const [rtmpsStreamKey, setRtmpsStreamKey] = useState("rtmps-test");
@@ -536,16 +556,17 @@ export function VideoCreationWorkspace({
   const [duoCloneTargetRole, setDuoCloneTargetRole] = useState<DuoDialogRole | null>(null);
   const [ttsPreviewing, setTtsPreviewing] = useState(false);
   const [liveTalkVoices, setLiveTalkVoices] = useState<LiveTalkVoice[]>([]);
-  const [liveTalkVoiceId, setLiveTalkVoiceId] = useState("");
+  const [liveTalkVoiceId, setLiveTalkVoiceId] = useState(savedProject?.voiceId ?? "");
   const [liveTalkVoiceError, setLiveTalkVoiceError] = useState("");
-  const [liveTalkModel, setLiveTalkModel] = useState<LiveTalkModel>("musetalk");
+  const [liveTalkModel, setLiveTalkModel] = useState<LiveTalkModel>(savedProject?.model ?? "musetalk");
   const [indexttsConfig, setIndexttsConfig] = useState<IndexTTSConfig>(() => freshIndexTTSConfig());
   const [indexttsEmotionAudioFile, setIndexttsEmotionAudioFile] = useState<File | null>(null);
   const [activeIndexTTSPresetLabel, setActiveIndexTTSPresetLabel] = useState<string | null>(null);
-  const [videoBackgroundId, setVideoBackgroundId] = useState<string | null>(null);
-  const [videoAvatarAdjust, setVideoAvatarAdjust] = useState({ x: 0, y: 0, scale: 1 });
-  const [videoOutputAspect, setVideoOutputAspect] = useState<VideoCreationOutputAspect>("16:9");
-  const [videoOutputResolution, setVideoOutputResolution] = useState<VideoCreationOutputResolution>(1080);
+  const [restoredComposition, setRestoredComposition] = useState(savedProject?.composition);
+  const [videoBackgroundId, setVideoBackgroundId] = useState<string | null>(savedProject?.composition.backgroundId ?? null);
+  const [videoAvatarAdjust, setVideoAvatarAdjust] = useState(savedProject?.composition.avatarAdjust ?? { x: 0, y: 0, scale: 1 });
+  const [videoOutputAspect, setVideoOutputAspect] = useState<VideoCreationOutputAspect>(savedProject?.output.aspectRatio ?? "16:9");
+  const [videoOutputResolution, setVideoOutputResolution] = useState<VideoCreationOutputResolution>(savedProject?.output.resolution ?? 1080);
   const [pendingSourceAssetFile, setPendingSourceAssetFile] = useState<File | null>(null);
   const sourceUploadRef = useRef<HTMLInputElement>(null);
   const ttsPreviewAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -571,8 +592,8 @@ export function VideoCreationWorkspace({
   const isReferenceVideoMode = !videoCreationState.referenceDisabled && creationMode === "reference_video";
   const duoDialogAvailable = !videoCreationState.duoDisabled && !isReferenceVideoMode && effectiveModel === "quicktalk" && selectedAvatar?.person_mode === "double" && Boolean(selectedAvatar?.duo_dialog);
   const duoDialogSelected = duoDialogAvailable && audioSource === "duo_dialog";
-  const liveTalkVoice = liveTalkVoices.find((voice) => voice.id === liveTalkVoiceId) ?? liveTalkVoices[0];
-  const selectedLiveTalkVoiceId = liveTalkVoice?.id ?? "";
+  const liveTalkVoice = liveTalkVoiceId ? liveTalkVoices.find((voice) => voice.id === liveTalkVoiceId) : liveTalkVoices[0];
+  const selectedLiveTalkVoiceId = liveTalkVoiceId || liveTalkVoice?.id || "";
   const showIndexTTSControls = !isReferenceVideoMode && audioSource !== "upload" && audioSource !== "duo_dialog" && INDEXTTS_PROVIDER_SET.has(ttsProvider);
   const effectiveIndexTTSConfig = useMemo(
     () => showIndexTTSControls ? buildIndexTTSQualityConfig(indexTTSRequestConfig(indexttsConfig)) : undefined,
@@ -595,9 +616,10 @@ export function VideoCreationWorkspace({
       : sceneBackgrounds.find((background) => background.id === videoBackgroundId) ?? null,
     [sceneBackgrounds, videoBackgroundId, videoCreationState.backgroundDisabled],
   );
-  const videoAvatarAnchor = selectedScene?.avatar_anchor ?? "center";
-  const videoAvatarFit = selectedScene?.avatar_fit ?? "contain";
-  const videoAvatarBaseScale = selectedScene?.avatar_scale ?? 1;
+  const videoAvatarAnchor = restoredComposition?.anchor ?? selectedScene?.avatar_anchor ?? "center";
+  const videoAvatarFit = restoredComposition?.fit ?? selectedScene?.avatar_fit ?? "contain";
+  const videoAvatarBaseScale = restoredComposition?.baseScale ?? selectedScene?.avatar_scale ?? 1;
+  const videoBackgroundColor = restoredComposition ? restoredComposition.backgroundColor : selectedScene?.background_color;
   const videoAvatarDisplayScale = videoAvatarBaseScale * videoAvatarAdjust.scale;
   const maxSelectableOutputResolution = computeVideoCreationMaxResolution(activeAvatar);
   const availableOutputResolutionOptions = useMemo(() => {
@@ -704,11 +726,12 @@ export function VideoCreationWorkspace({
   }, []);
 
   useEffect(() => {
+    if (restoredComposition) return;
     setVideoBackgroundId(
       videoCreationState.backgroundDisabled ? null : selectedScene?.background_id ?? null,
     );
     setVideoAvatarAdjust({ x: 0, y: 0, scale: 1 });
-  }, [activeAvatar?.id, selectedScene?.id, selectedScene?.background_id, videoCreationState.backgroundDisabled]);
+  }, [activeAvatar?.id, restoredComposition, selectedScene?.id, selectedScene?.background_id, videoCreationState.backgroundDisabled]);
 
   useEffect(() => {
     if (!videoCreationState.modelLocked) return;
@@ -884,9 +907,9 @@ export function VideoCreationWorkspace({
   }, [timelineMode]);
 
   const synthesizeTimelineSpeech = useCallback((previewText: string, settings: LiveTalkSpeechSettings) => {
-    if (!selectedLiveTalkVoiceId) throw new Error(liveTalkVoiceError || "请先选择 LiveTalk 音色。");
+    if (!liveTalkVoice) throw new Error(liveTalkVoiceError || "请选择可用的 LiveTalk 音色。");
     return synthesizeLiveTalkAudio(previewText, selectedLiveTalkVoiceId, settings);
-  }, [selectedLiveTalkVoiceId, liveTalkVoiceError]);
+  }, [liveTalkVoice, selectedLiveTalkVoiceId, liveTalkVoiceError]);
 
   const synthesizeSpeech = useCallback((previewText: string) => {
     const voice = ttsProvider === "edge" ? edgeVoice : ttsProvider === "sambert" || ttsProvider === "openai_compatible" ? "" : qwenVoice;
@@ -1184,12 +1207,14 @@ export function VideoCreationWorkspace({
 
   async function handleTimelineGenerate() {
     if (!liveTalkAvatar || generating) return;
-    const clips = timeline.current?.getClips() ?? [];
-    const audioClips = clips.filter((clip) => clip.kind === "audio");
+    const editor = timeline.current?.getProjectTimeline();
+    if (!editor) return;
+    const audioClips = editor.clips.filter((clip) => clip.kind === "audio");
     if (!audioClips.length) {
       onNotify?.("时间线上没有音频，请先生成或导入音频。", "info");
       return;
     }
+    const snapshotBlocks = narrationBlocks.current;
     setGenerating(true);
     setResult(null);
     setVideoJobStatus(null);
@@ -1197,16 +1222,29 @@ export function VideoCreationWorkspace({
     setHlsPreviewActive(false);
     setHlsPlayerState("idle");
     try {
-      const timelineJson = serializeTimeline(clips, {
+      const timelineJson = serializeTimeline(editor.clips, {
         width: selectedVideoOutputSize.width,
         height: selectedVideoOutputSize.height,
         aspectRatio: videoOutputAspect,
       });
-      const { audioFile, message } = await renderTimelineAudio(audioClips);
+      const [mix, archive] = await Promise.all([renderTimelineAudio(audioClips), archiveProjectTimeline(editor)]);
+      const { id, name, width, height } = liveTalkAvatar;
       const item = await createLiveTalkVideo({
-        avatarId: liveTalkAvatar.id, avatarName: liveTalkAvatar.name, title, model: liveTalkModel, audioFile, timeline: timelineJson,
-        message, voiceId: selectedLiveTalkVoiceId,
+        avatarId: id, avatarName: name, title, model: liveTalkModel, timeline: timelineJson,
+        ...mix, voiceId: selectedLiveTalkVoiceId,
+        project: {
+          version: 1, title, avatar: { id, name, width, height }, voiceId: selectedLiveTalkVoiceId, model: liveTalkModel,
+          output: { aspectRatio: videoOutputAspect, resolution: selectedOutputResolution },
+          composition: {
+            backgroundId: videoBackgroundId, backgroundColor: videoBackgroundColor ?? null,
+            avatarAdjust: videoAvatarAdjust, anchor: videoAvatarAnchor, fit: videoAvatarFit, baseScale: videoAvatarBaseScale,
+          },
+          blocks: snapshotBlocks,
+          timeline: archive.timeline,
+        },
+        projectMedia: archive.media,
       });
+      if (!mounted.current) return;
       setResult(item);
       onExportCreated?.(item);
       onNotify?.(`已保存到资料库：${item.title}`, "success", "bottom-right");
@@ -2049,7 +2087,8 @@ export function VideoCreationWorkspace({
       LiveTalk 音色
       <select aria-label="LiveTalk 音色" value={selectedLiveTalkVoiceId} onChange={(event) => setLiveTalkVoiceId(event.target.value)}
         disabled={!liveTalkVoices.length} className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
-        {!liveTalkVoices.length && <option value="">暂无可用音色</option>}
+        {!selectedLiveTalkVoiceId && <option value="">暂无可用音色</option>}
+        {selectedLiveTalkVoiceId && !liveTalkVoice && <option value={selectedLiveTalkVoiceId}>已保存的音色（当前不可用）</option>}
         {liveTalkVoices.map((voice) => <option key={voice.id} value={voice.id}>{voice.name}</option>)}
       </select>
       {liveTalkVoice?.description && <span className="mt-1 block text-xs text-slate-500">{liveTalkVoice.description}</span>}
@@ -2058,19 +2097,21 @@ export function VideoCreationWorkspace({
   );
 
   if (timelineMode) {
-    const featuredAvatars = liveTalkAvatars.slice(0, 3);
+    const avatarCatalog = liveTalkAvatar && !liveTalkAvatars.includes(liveTalkAvatar)
+      ? [liveTalkAvatar, ...liveTalkAvatars] : liveTalkAvatars;
+    const featuredAvatars = avatarCatalog.slice(0, 3);
     if (liveTalkAvatar && !featuredAvatars.includes(liveTalkAvatar)) featuredAvatars[2] = liveTalkAvatar;
-    const currentAvatars = avatarPickerOpen ? liveTalkAvatars : featuredAvatars;
+    const currentAvatars = avatarPickerOpen ? avatarCatalog : featuredAvatars;
     const renderedVideo = !generating && result && result.avatar_id === liveTalkAvatar?.id ? {
       id: result.id, name: result.title, kind: "video" as const, origin: "opentalking_export" as const,
       url: buildApiDownloadUrl(result.download_url),
     } : undefined;
 
     return <>
-      <VideoTimeline avatarId={liveTalkAvatar?.id ?? ""} avatarPosterUrl={liveTalkAvatar?.poster_url} ref={timeline}
+      <VideoTimeline avatarId={liveTalkAvatar?.id ?? ""} avatarPosterUrl={liveTalkAvatar?.poster_url} initialTimeline={initialTimeline} ref={timeline}
         backgroundUrl={selectedVideoBackground?.kind === "image" ? sceneBackgroundUrl(selectedVideoBackground) : undefined}
         previewClassName={selectedVideoOutputSize.previewClassName}
-        backgroundColor={selectedScene?.background_color}
+        backgroundColor={videoBackgroundColor ?? undefined}
         avatarLayer={videoAvatarPreviewLayer}
         generationAction={<>
           {generationModel}
@@ -2094,10 +2135,11 @@ export function VideoCreationWorkspace({
             {VIDEO_CREATION_OUTPUT_ASPECTS.map((aspect) => <option key={aspect} value={aspect}>{aspect}</option>)}
           </select>
         </>}
-        audioPanel={<TimelineAudioPanel visible initialText={text} maxLength={VIDEO_CREATION_SCRIPT_MAX_CHARS}
+        audioPanel={<TimelineAudioPanel visible initialText={text} initialBlocks={savedProject?.blocks} maxLength={VIDEO_CREATION_SCRIPT_MAX_CHARS}
           voiceLabel={liveTalkVoice?.name ?? "LiveTalk 音色"} voiceProvider="LiveTalk"
           voiceSampleUrl={liveTalkVoice?.sample_url ? buildApiUrl(liveTalkVoice.sample_url) : undefined}
-          settings={liveTalkVoicePicker} onTextChange={setText} synthesize={synthesizeTimelineSpeech} timeline={timeline} />}
+          settings={liveTalkVoicePicker} onTextChange={setText} onBlocksChange={updateNarrationBlocks}
+          synthesize={synthesizeTimelineSpeech} timeline={timeline} />}
         assetPanel={<section className="timeline-studio-card timeline-asset-panel" aria-label="视频素材">
           <header className="timeline-card-heading">
             <h2><span className="timeline-heading-icon" aria-hidden="true">▣</span>视频素材</h2>
@@ -2120,7 +2162,7 @@ export function VideoCreationWorkspace({
             <div role="tabpanel" id={`${assetTabsId}-avatars-panel`} aria-labelledby={`${assetTabsId}-avatars`} hidden={assetTab !== "avatars"}>
               <div className="mb-2 flex items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold text-slate-900">数字人形象</h3>
-                {liveTalkAvatars.length > 3 && <button type="button" className="timeline-button" aria-expanded={avatarPickerOpen}
+                {avatarCatalog.length > 3 && <button type="button" className="timeline-button" aria-expanded={avatarPickerOpen}
                   onClick={() => setAvatarPickerOpen(!avatarPickerOpen)}>{avatarPickerOpen ? "收起" : "全部形象"}</button>}
               </div>
               {liveTalkAvatarsLoading && <p role="status" className="text-xs text-slate-500">正在加载 LiveTalk 形象…</p>}
@@ -2128,7 +2170,10 @@ export function VideoCreationWorkspace({
               {!liveTalkAvatarsLoading && !liveTalkAvatarError && !liveTalkAvatars.length && <p className="text-xs text-slate-500">LiveTalk 暂无可用形象。</p>}
               <div className="timeline-avatar-grid">
                 {currentAvatars.map((avatar) => <button type="button" key={avatar.id} className="timeline-avatar"
-                  aria-pressed={avatar.id === liveTalkAvatar?.id} onClick={() => setLiveTalkAvatarId(avatar.id)}>
+                  aria-pressed={avatar.id === liveTalkAvatar?.id} onClick={() => {
+                    if (avatar.id !== liveTalkAvatar?.id) setRestoredComposition(undefined);
+                    setLiveTalkAvatarId(avatar.id);
+                  }}>
                   <MediaPoster url={avatar.poster_url} />
                   <span className="block truncate">{avatar.name ?? avatar.id}</span>
                   {avatar.id === liveTalkAvatar?.id && <span className="timeline-avatar-check" aria-hidden="true">✓</span>}

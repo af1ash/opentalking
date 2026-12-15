@@ -32,8 +32,9 @@ export type TimelineClip = TimelineSource & {
   narrationText?: string;
 };
 let clipSerial = 0;
+const clipIdPrefix = Math.random().toString(36).slice(2);
 export function newClipId(): string {
-  return `timeline-${++clipSerial}`;
+  return `timeline-${clipIdPrefix}-${++clipSerial}`;
 }
 
 export const TIMELINE_FPS = 30;

@@ -1,6 +1,6 @@
 import type { MemoryItem, MemoryLibrary, MemoryTurn, WeChatImportCommitResult, WeChatImportJob } from "../types";
 
-export const API_BASE = import.meta.env.VITE_API_BASE ?? "api";
+export const API_BASE = import.meta.env?.VITE_API_BASE ?? "api";
 
 export function buildApiUrl(path: string): string {
   const p = path.startsWith("/") ? path.slice(1) : path;
@@ -249,6 +249,7 @@ export type ExportVideoItem = {
   session_id: string | null;
   avatar_id: string | null;
   model: string | null;
+  has_project?: boolean;
 };
 
 export type UploadExportVideoInput = {

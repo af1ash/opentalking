@@ -2,18 +2,20 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from "rea
 import { ApiError } from "../lib/api";
 import { newClipId } from "../lib/timelineEditing";
 import { getLiveTalkVoices, type LiveTalkAudio, type LiveTalkSpeechSettings, type LiveTalkVoice } from "../lib/livetalk";
+import type { NarrationBlock as Block } from "../lib/offlineVideoProject";
 import type { NarrationAudio, TimelineEditor } from "./VideoTimeline";
 
-type Block = LiveTalkSpeechSettings & { id: string; text: string; emo_prompt_id: string };
 type Props = {
   visible: boolean;
   initialText: string;
+  initialBlocks?: Block[];
   maxLength: number;
   voiceLabel: string;
   voiceProvider: string;
   voiceSampleUrl?: string;
   settings: ReactNode;
   onTextChange: (text: string) => void;
+  onBlocksChange: (blocks: Block[]) => void;
   synthesize: (text: string, settings: LiveTalkSpeechSettings) => Promise<LiveTalkAudio>;
   timeline: RefObject<TimelineEditor>;
 };
@@ -25,9 +27,10 @@ function newBlock(text = ""): Block {
 }
 
 export function TimelineAudioPanel({
-  visible, initialText, maxLength, voiceLabel, voiceProvider, voiceSampleUrl, settings, onTextChange, synthesize, timeline,
+  visible, initialText, initialBlocks, maxLength, voiceLabel, voiceProvider, voiceSampleUrl,
+  settings, onTextChange, onBlocksChange, synthesize, timeline,
 }: Props) {
-  const [blocks, setBlocks] = useState(() => [newBlock(initialText)]);
+  const [blocks, setBlocks] = useState(() => initialBlocks?.length ? initialBlocks : [newBlock(initialText)]);
   const [selectedId, setSelectedId] = useState(blocks[0].id);
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [menuId, setMenuId] = useState<string | null>(null);
@@ -44,6 +47,8 @@ export function TimelineAudioPanel({
   const audio = useRef<HTMLAudioElement>(null);
   const voiceAudio = useRef<HTMLAudioElement>(null);
   const url = useRef<string | null>(null);
+
+  useEffect(() => { onBlocksChange(blocks); }, [blocks, onBlocksChange]);
 
   useEffect(() => {
     mounted.current = true;
@@ -272,6 +277,8 @@ export function TimelineAudioPanel({
               <select aria-label={`${label}情绪参考`} value={block.emo_prompt_id} disabled={Boolean(busy)}
                 onChange={(event) => updateBlock(block.id, { emo_prompt_id: event.target.value })}>
                 <option value="">无</option>
+                {block.emo_prompt_id && !emotions.some((emotion) => emotion.id === block.emo_prompt_id) &&
+                  <option value={block.emo_prompt_id}>已保存的情绪参考</option>}
                 {emotions.map((emotion) => <option key={emotion.id} value={emotion.id}>{emotion.name}</option>)}
               </select>
             </label>
