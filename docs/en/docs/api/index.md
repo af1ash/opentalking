@@ -44,6 +44,8 @@ Identifier formats:
 
 Avatar and action catalogs include `poster_url`. LiveTalk's `avatar/retrieve` identifies the avatar image with `image_file`. Its `GET /digital-human/api/avatar/poster` endpoint resizes the image and returns PNG when it has transparency. The action catalog provides `duration` in seconds. When `packed_alpha` is `true`, the preview video stores RGB in the left half and the grayscale alpha mask in the right half. `GET /digital-human/api/framesequence/poster` returns a transparent PNG for packed-alpha previews and JPEG for ordinary action videos.
 
+The `X-Preview-Alpha-Mode` header on transparent action posters tells the browser how to composite the video. The value is `premultiplied` when the poster detects black-matted edges and `straight` otherwise.
+
 `POST /offline-video/livetalk/video` accepts a multipart form with the WAV file as `audio_file`, the timeline JSON string as `timeline`, and an optional motion-script array string as `vscript`. OpenTalking forwards the two text fields separately to LiveTalk's `POST /digital-human/api/video/create`. LiveTalk stores both fields and uses `vscript` to sequence motions.
 
 The timeline object contains `version: 1`, `time_unit: "seconds"`, the frame rate `fps`, the total `duration`, and the ordered `clips` array. The supported rates are 24, 30, and 50 fps, with 24 fps as the default. LiveTalk uses this value when exporting the video.

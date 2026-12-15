@@ -49,7 +49,7 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=[livetalk.AUDIO_ID_HEADER, livetalk.TTS_MODEL_HEADER],
+        expose_headers=[livetalk.AUDIO_ID_HEADER, livetalk.TTS_MODEL_HEADER, livetalk.PREVIEW_ALPHA_MODE_HEADER],
     )
     app.include_router(health.router)
     app.include_router(models.router)

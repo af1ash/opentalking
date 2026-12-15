@@ -13,3 +13,11 @@ test("applies the mask in the right half to the matching RGB pixels in each row"
     0, 0, 255, 255, 255, 0, 255, 64, 255, 255, 255, 255, 64, 64, 64, 255,
   ]);
 });
+
+test("restores foreground RGB before applying the mask on premultiplied footage", () => {
+  const pixels = new Uint8ClampedArray([
+    80, 50, 20, 255, 180, 120, 60, 255, 128, 128, 128, 255, 255, 255, 255, 255,
+  ]);
+  applyPackedAlpha(pixels, 2, 1, true);
+  assert.deepEqual(Array.from(pixels.subarray(0, 8)), [159, 100, 40, 128, 180, 120, 60, 255]);
+});

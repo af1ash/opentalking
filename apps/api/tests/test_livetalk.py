@@ -297,6 +297,7 @@ def test_avatar_catalog_actions_and_media_use_the_same_livetalk_ids(monkeypatch,
             return httpx.Response(200, content=b"poster", headers={
                 "Content-Type": "image/png",
                 "Cache-Control": "private, max-age=300",
+                **({"X-Preview-Alpha-Mode": "premultiplied"} if endpoint == "framesequence/poster" else {}),
             })
         assert endpoint == "framesequence/stream"
         assert req.url.params["framesequence_id"] == action_id
@@ -318,6 +319,8 @@ def test_avatar_catalog_actions_and_media_use_the_same_livetalk_ids(monkeypatch,
             assert poster.content == b"poster"
             assert poster.headers["content-type"] == "image/png"
             assert poster.headers["cache-control"] == "private, max-age=300"
+            if item is action:
+                assert poster.headers["X-Preview-Alpha-Mode"] == "premultiplied"
         assert seen == ["avatar/retrieve", "framesequence/retrieve", "avatar/poster", "framesequence/poster"]
 
         if avatar_file_field == "video_file":

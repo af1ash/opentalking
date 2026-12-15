@@ -25,6 +25,7 @@ TIMELINE_FPS_OPTIONS = {24, 30, 50}
 DEFAULT_TIMELINE_FPS = 24
 AUDIO_ID_HEADER = "X-LiveTalk-Audio-Id"
 TTS_MODEL_HEADER = "X-LiveTalk-TTS-Model"
+PREVIEW_ALPHA_MODE_HEADER = "X-Preview-Alpha-Mode"
 
 
 class SpeechRequest(BaseModel):
@@ -143,7 +144,7 @@ async def _proxy_media(request: Request, path: str, params: dict[str, str]) -> S
         upstream = await stack.enter_async_context(client.stream("GET", path, params=params, headers=headers))
         forwarded = {
             name: upstream.headers[name]
-            for name in ("content-type", "content-length", "content-range", "accept-ranges", "cache-control")
+            for name in ("content-type", "content-length", "content-range", "accept-ranges", "cache-control", PREVIEW_ALPHA_MODE_HEADER)
             if name in upstream.headers
         }
         if upstream.status_code == 416:
