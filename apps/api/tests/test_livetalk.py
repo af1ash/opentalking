@@ -101,14 +101,18 @@ def test_audio_rejects_invalid_speech_options_before_calling_livetalk(monkeypatc
         assert response.status_code == 422
 
 
-@pytest.mark.parametrize("script_fields", [(), ("vscript",), ("timeline",), ("vscript", "timeline")])
-def test_video_uses_livetalk_audio_id_and_saves_local_export(monkeypatch, tmp_path, script_fields):
+@pytest.mark.parametrize(("script_fields", "fps"), [
+    ((), None), (("vscript",), None), (("timeline",), None),
+    (("timeline",), 24), (("timeline",), 30), (("vscript", "timeline"), 50),
+])
+def test_video_uses_livetalk_audio_id_and_saves_local_export(monkeypatch, tmp_path, script_fields, fps):
     seen = []
     message = "第一段。\n第二段。"
     vscript = json.dumps([{"id": "action-1", "startTime": 0, "duration": 3}])
     timeline = json.dumps({
         "version": 1, "resolution": {"width": 720, "height": 1280}, "aspect_ratio": "9:16",
-        "time_unit": "seconds", "fps": 30, "duration": 3,
+        "time_unit": "seconds", "duration": 3,
+        **({"fps": fps} if fps is not None else {}),
         "clips": [{
             "id": "clip-1", "kind": "audio", "track": 2, "start": 0, "duration": 3,
             "source_start": 1, "source_end": 2.5, "playback_rate": 0.5,
@@ -132,6 +136,7 @@ def test_video_uses_livetalk_audio_id_and_saves_local_export(monkeypatch, tmp_pa
             assert json.loads(req.content) == {
                 "avatar_id": AVATAR_ID, "audio_id": AUDIO_ID, "model_name": "musetalk", "vformat": "mp4",
                 **submitted_scripts,
+                **({"fps": fps if fps is not None else 24} if "timeline" in script_fields else {}),
             }
             return httpx.Response(200, json={"status": "success", "data": {"id": VIDEO_ID, "video_file": "/media/video.mp4", "duration": 3}})
         assert route == "video/stream"
@@ -161,6 +166,19 @@ def test_video_uses_livetalk_audio_id_and_saves_local_export(monkeypatch, tmp_pa
     assert seen == ["avatar/retrieve", "audio/upload", "video/create", "video/stream"]
 
 
+def test_video_rejects_an_unsupported_timeline_fps_before_upload(monkeypatch, tmp_path):
+    def upstream(_request):
+        pytest.fail("Unsupported timeline frame rate should not reach LiveTalk")
+
+    with _api(monkeypatch, tmp_path, upstream) as api:
+        response = api.post(
+            f"{ROUTE}/video",
+            data={"avatar_id": AVATAR_ID, "timeline": json.dumps({"version": 1, "fps": 60, "clips": []})},
+            files={"audio_file": ("mixed.wav", b"audio", "audio/wav")},
+        )
+    assert response.status_code == 400
+
+
 def test_export_project_restores_settings_and_the_original_audio(monkeypatch, tmp_path):
     requests = []
 
@@ -184,7 +202,10 @@ def test_export_project_restores_settings_and_the_original_audio(monkeypatch, tm
         "blocks": [{"id": "text", "text": "原始文案", "duration_factor": 1.1, "emo_alpha": 0.4}],
         "timeline": {"clips": [clip], "imports": [], "track": 0, "locked": [1]},
     }
-    form = {"avatar_id": AVATAR_ID, "title": "初版", "voice": VOICE_ID, "project": json.dumps(project)}
+    form = {
+        "avatar_id": AVATAR_ID, "title": "初版", "voice": VOICE_ID, "project": json.dumps(project),
+        "timeline": json.dumps({"version": 1, "clips": [], "fps": 50}),
+    }
     mix = ("audio_file", ("mixed.wav", b"mixed", "audio/wav"))
     source = ("project_media", ("0", b"original", "audio/wav"))
     with _api(monkeypatch, tmp_path, upstream) as api:
@@ -202,6 +223,7 @@ def test_export_project_restores_settings_and_the_original_audio(monkeypatch, tm
         assert saved["timeline"]["clips"] == [clip]
         assert saved["blocks"] == project["blocks"]
         assert saved["composition"] == project["composition"]
+        assert saved["output"] == {**project["output"], "fps": 50}
         assert saved["voiceId"] == VOICE_ID
         assert (export_dir / "project-media" / "0").read_bytes() == b"original"
         assert api.get("/exports/videos").json()["items"][0]["has_project"] is True

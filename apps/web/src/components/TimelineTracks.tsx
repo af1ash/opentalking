@@ -3,12 +3,14 @@ import "@xzdarcy/react-timeline-editor/dist/react-timeline-editor.css";
 import "./TimelineTracks.css";
 import { memo, useEffect, useRef, useState, type KeyboardEvent, type ComponentProps, type ReactNode } from "react";
 import {
-  FRAME, clipEnd, frameTime, newClipId, moveClip, splitClip, stretchClip, trimClip,
-  type TimelineAction, type TimelineClip,
+  TIMELINE_FPS_OPTIONS, clipEnd, frameTime, newClipId, moveClip, splitClip, stretchClip, trimClip,
+  type TimelineAction, type TimelineClip, type TimelineFps,
 } from "../lib/timelineEditing";
 
 type Props = {
   clips: TimelineClip[];
+  fps: TimelineFps;
+  onFpsChange: (fps: TimelineFps) => void;
   time: number;
   onSeek: (time: number) => void;
   onEditStart: () => void;
@@ -54,7 +56,7 @@ const ClipArtwork = memo(function ClipArtwork({ clip, poster, peaks }: { clip: T
 });
 
 export function TimelineTracks({
-  clips, time, onSeek, onEditStart, dispatch, posters, waveforms, showSecondVideo, locked, onToggleLock,
+  clips, fps, onFpsChange, time, onSeek, onEditStart, dispatch, posters, waveforms, showSecondVideo, locked, onToggleLock,
   canUndo, canRedo, generationAction, controls, children,
 }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -83,8 +85,15 @@ export function TimelineTracks({
     : Math.max(minTrackRowHeight, Math.floor((viewportSize.height - timelineRulerAndScrollbarHeight) / tracks.length));
   const editorHeight = Math.max(viewportSize.height, timelineRulerAndScrollbarHeight + rowHeight * tracks.length);
   const selectionLocked = Boolean(selected && locked.includes(selected.track));
-  const splitTarget = selected ?? clips.find((clip) => !locked.includes(clip.track) && time > clip.start && time < clipEnd(clip));
-  const canSplit = splitTarget && !locked.includes(splitTarget.track) && time - splitTarget.start >= FRAME - 1e-8 && clipEnd(splitTarget) - time >= FRAME - 1e-8;
+  const frameDuration = 1 / fps;
+  const cutTime = frameTime(time, fps);
+  const splitTarget = selected ?? clips.find((clip) => !locked.includes(clip.track) && cutTime > clip.start && cutTime < clipEnd(clip));
+  const canSplit = splitTarget && !locked.includes(splitTarget.track)
+    && cutTime - splitTarget.start >= frameDuration - 1e-8 && clipEnd(splitTarget) - cutTime >= frameDuration - 1e-8;
+
+  function seekToFrame(next: number) {
+    onSeek(Math.max(0, Math.min(duration, frameTime(next, fps))));
+  }
 
   function edit(update: (current: TimelineClip[]) => TimelineClip[]) {
     onEditStart();
@@ -92,7 +101,7 @@ export function TimelineTracks({
   }
   function split() {
     if (!splitTarget || !canSplit) return;
-    const parts = splitClip(splitTarget, time, newClipId());
+    const parts = splitClip(splitTarget, cutTime, newClipId(), fps);
     if (!parts) return;
     edit((current) => current.flatMap((clip) => clip.id === splitTarget.id ? parts : [clip]));
     setSelectedId(parts[1].id);
@@ -116,10 +125,10 @@ export function TimelineTracks({
       const { action, track } = location;
       if (side) {
         const delta = side === "left" ? action.start - clip.start : action.end - clipEnd(clip);
-        return edgeMode === "stretch" ? stretchClip(clip, side, delta) : trimClip(clip, side, delta);
+        return edgeMode === "stretch" ? stretchClip(clip, side, delta, fps) : trimClip(clip, side, delta, fps);
       }
       const target = clip.kind === "audio" ? 2 : track === 2 ? clip.track : track;
-      return locked.includes(target) ? clip : moveClip(clip, action.start, target);
+      return locked.includes(target) ? clip : moveClip(clip, action.start, target, fps);
     }) });
     resizeSide.current = null; setDragging(false);
   }
@@ -136,9 +145,9 @@ export function TimelineTracks({
       event.preventDefault(); split();
     } else if (selected && !selectionLocked && ["ArrowLeft", "ArrowRight"].includes(event.key)) {
       event.preventDefault();
-      const delta = (event.key === "ArrowLeft" ? -1 : 1) * (event.shiftKey ? 1 : FRAME);
+      const delta = (event.key === "ArrowLeft" ? -1 : 1) * (event.shiftKey ? 1 : frameDuration);
       const side = (event.target as HTMLElement).dataset.edge as "left" | "right" | undefined;
-      const next = side ? (edgeMode === "stretch" ? stretchClip(selected, side, delta) : trimClip(selected, side, delta)) : moveClip(selected, selected.start + delta, selected.track);
+      const next = side ? (edgeMode === "stretch" ? stretchClip(selected, side, delta, fps) : trimClip(selected, side, delta, fps)) : moveClip(selected, selected.start + delta, selected.track, fps);
       edit((current) => current.map((clip) => clip.id === selected.id ? next : clip));
     }
   }
@@ -170,7 +179,12 @@ export function TimelineTracks({
     </header>
     <div className="opentalking-timeline" tabIndex={0} aria-label="可编辑多轨时间线">
       <div className="timeline-track-labels">
-        <div className="timeline-ruler-label">30 fps</div>
+        <div className="timeline-ruler-label">
+          <select className={button} aria-label="时间线帧率" value={fps} disabled={dragging}
+            onChange={(event) => onFpsChange(Number(event.target.value) as TimelineFps)}>
+            {TIMELINE_FPS_OPTIONS.map((value) => <option key={value} value={value}>{value} fps</option>)}
+          </select>
+        </div>
         {tracks.map((track) => <div className="timeline-track-label" key={track} style={{ height: rowHeight }}>
           <span aria-hidden="true" className={track === 2 ? "text-emerald-700" : "text-cyan-700"}>{track === 2 ? "▥" : "▣"}</span>
           <span>{trackNames[track]}</span>
@@ -181,7 +195,7 @@ export function TimelineTracks({
         <Timeline ref={editor} style={{ width: "100%", height: editorHeight, minWidth: 0 }}
           editorData={tracks.map(track => ({ id: String(track), actions: clips.filter(clip => clip.track === track).map(clip => ({ id: clip.id, start: clip.start, end: clipEnd(clip), effectId: clip.kind, selected: clip.id === selectedId, movable: !locked.includes(track), flexible: !locked.includes(track) })) }))}
           effects={{ video: { id: "video", name: "视频" }, audio: { id: "audio", name: "音频" } }}
-          rowHeight={rowHeight} scale={scale} scaleWidth={scaleWidth} scaleSplitCount={60}
+          rowHeight={rowHeight} scale={scale} scaleWidth={scaleWidth} scaleSplitCount={scale * fps}
           minScaleCount={Math.ceil((visibleSeconds + scale) / scale)} startLeft={10} gridSnap={snapping} dragLine={snapping} autoScroll
           onActionMoveStart={({ action }) => begin(null, action.id)}
           onActionResizeStart={({ action, dir }) => begin(dir, action.id)}
@@ -189,10 +203,10 @@ export function TimelineTracks({
           onActionResizeEnd={() => setDragging(false)}
           onChange={update}
           onClickAction={(_, { action }) => setSelectedId(action.id)}
-          onClickRow={(_, { time: next }) => onSeek(Math.max(0, Math.min(duration, frameTime(next))))}
-          onClickTimeArea={next => { onSeek(Math.max(0, Math.min(duration, frameTime(next)))); return false; }}
+          onClickRow={(_, { time: next }) => seekToFrame(next)}
+          onClickTimeArea={next => { seekToFrame(next); return false; }}
           onCursorDragStart={onEditStart}
-          onCursorDrag={next => onSeek(Math.max(0, Math.min(duration, frameTime(next))))}
+          onCursorDrag={seekToFrame}
           getScaleRender={value => <span>{formatTimelineTime(value)}</span>}
           getActionRender={action => {
             const clip = clips.find(item => item.id === action.id);
@@ -207,8 +221,8 @@ export function TimelineTracks({
     {!clips.length && <p className="timeline-empty">生成或导入音频，再从动作素材添加视频片段。</p>}
     {selected && <div className="timeline-inspector">
       <span className="max-w-40 truncate font-semibold">{selected.name}</span>
-      <label>开始(秒) <input aria-label="选中片段开始时间" type="number" disabled={selectionLocked} min={0} step={FRAME} value={Number(selected.start.toFixed(3))} className="w-20 rounded border p-1" onChange={(event) => { const value = Number(event.target.value); if (Number.isFinite(value)) edit((current) => current.map((clip) => clip.id === selected.id ? moveClip(clip, value, clip.track) : clip)); }} /></label>
-      {selected.kind === "video" && <label>轨道 <select aria-label="选中片段轨道" value={selected.track} disabled={selectionLocked} onChange={event => { const track = Number(event.target.value); edit(current => current.map(clip => clip.id === selected.id ? moveClip(clip, clip.start, track) : clip)); }} className="rounded border p-1"><option value={0} disabled={locked.includes(0)}>人物动作</option><option value={1} disabled={locked.includes(1)}>视频 2</option></select></label>}
+      <label>开始(秒) <input aria-label="选中片段开始时间" type="number" disabled={selectionLocked} min={0} step={frameDuration} value={Number(selected.start.toFixed(3))} className="w-20 rounded border p-1" onChange={(event) => { const value = Number(event.target.value); if (Number.isFinite(value)) edit((current) => current.map((clip) => clip.id === selected.id ? moveClip(clip, value, clip.track, fps) : clip)); }} /></label>
+      {selected.kind === "video" && <label>轨道 <select aria-label="选中片段轨道" value={selected.track} disabled={selectionLocked} onChange={event => { const track = Number(event.target.value); edit(current => current.map(clip => clip.id === selected.id ? { ...clip, track } : clip)); }} className="rounded border p-1"><option value={0} disabled={locked.includes(0)}>人物动作</option><option value={1} disabled={locked.includes(1)}>视频 2</option></select></label>}
       <span>源入点 {selected.sourceStart.toFixed(2)}s</span><span>时长 {selected.duration.toFixed(2)}s</span><span>速度 {selected.playbackRate.toFixed(2)}×</span>
     </div>}
     <div className="timeline-track-status">{children}</div>

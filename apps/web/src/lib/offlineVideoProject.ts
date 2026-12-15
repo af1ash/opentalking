@@ -1,6 +1,6 @@
 import { apiGet, buildApiDownloadUrl, buildApiUrl, type ExportVideoItem } from "./api";
 import { getLiveTalkActions, type LiveTalkAvatar, type LiveTalkModel, type LiveTalkSpeechSettings } from "./livetalk";
-import type { TimelineClip, TimelineSource } from "./timelineEditing";
+import type { TimelineClip, TimelineFps, TimelineSource } from "./timelineEditing";
 
 export type NarrationBlock = LiveTalkSpeechSettings & { id: string; text: string; emo_prompt_id: string };
 export type OfflineAspectRatio = "16:9" | "9:16" | "1:1";
@@ -21,7 +21,7 @@ export type OfflineVideoProject = {
   avatar: Omit<LiveTalkAvatar, "poster_url">;
   voiceId: string;
   model: LiveTalkModel;
-  output: { aspectRatio: OfflineAspectRatio; resolution: number };
+  output: { aspectRatio: OfflineAspectRatio; resolution: number; fps?: TimelineFps };
   composition: {
     backgroundId: string | null;
     backgroundColor: string | null;

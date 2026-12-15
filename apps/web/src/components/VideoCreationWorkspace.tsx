@@ -33,7 +33,7 @@ import {
 } from "../lib/api";
 import { createLiveTalkVideo, getLiveTalkAvatars, getLiveTalkVoices, LIVETALK_VIDEO_MODELS, synthesizeLiveTalkAudio, type LiveTalkAvatar, type LiveTalkModel, type LiveTalkSpeechSettings, type LiveTalkVoice } from "../lib/livetalk";
 import { renderTimelineAudio } from "../lib/timelineAudio";
-import { serializeTimeline } from "../lib/timelineEditing";
+import { DEFAULT_TIMELINE_FPS, serializeTimeline, type TimelineFps } from "../lib/timelineEditing";
 import { archiveProjectTimeline, restoreProjectTimeline, type NarrationBlock, type OfflineAspectRatio, type SavedOfflineVideo } from "../lib/offlineVideoProject";
 import type { VoiceCloneApplication } from "../lib/voiceCloneApply";
 import { modelLabel } from "../lib/modelLabels";
@@ -567,6 +567,7 @@ export function VideoCreationWorkspace({
   const [videoAvatarAdjust, setVideoAvatarAdjust] = useState(savedProject?.composition.avatarAdjust ?? { x: 0, y: 0, scale: 1 });
   const [videoOutputAspect, setVideoOutputAspect] = useState<VideoCreationOutputAspect>(savedProject?.output.aspectRatio ?? "16:9");
   const [videoOutputResolution, setVideoOutputResolution] = useState<VideoCreationOutputResolution>(savedProject?.output.resolution ?? 1080);
+  const [timelineFps, setTimelineFps] = useState<TimelineFps>(savedProject?.output.fps ?? DEFAULT_TIMELINE_FPS);
   const [pendingSourceAssetFile, setPendingSourceAssetFile] = useState<File | null>(null);
   const sourceUploadRef = useRef<HTMLInputElement>(null);
   const ttsPreviewAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -1226,6 +1227,7 @@ export function VideoCreationWorkspace({
         width: selectedVideoOutputSize.width,
         height: selectedVideoOutputSize.height,
         aspectRatio: videoOutputAspect,
+        fps: timelineFps,
       });
       const [mix, archive] = await Promise.all([renderTimelineAudio(audioClips), archiveProjectTimeline(editor)]);
       const { id, name, width, height } = liveTalkAvatar;
@@ -1234,7 +1236,7 @@ export function VideoCreationWorkspace({
         ...mix, voiceId: selectedLiveTalkVoiceId,
         project: {
           version: 1, title, avatar: { id, name, width, height }, voiceId: selectedLiveTalkVoiceId, model: liveTalkModel,
-          output: { aspectRatio: videoOutputAspect, resolution: selectedOutputResolution },
+          output: { aspectRatio: videoOutputAspect, resolution: selectedOutputResolution, fps: timelineFps },
           composition: {
             backgroundId: videoBackgroundId, backgroundColor: videoBackgroundColor ?? null,
             avatarAdjust: videoAvatarAdjust, anchor: videoAvatarAnchor, fit: videoAvatarFit, baseScale: videoAvatarBaseScale,
@@ -2108,7 +2110,8 @@ export function VideoCreationWorkspace({
     } : undefined;
 
     return <>
-      <VideoTimeline avatarId={liveTalkAvatar?.id ?? ""} avatarPosterUrl={liveTalkAvatar?.poster_url} initialTimeline={initialTimeline} ref={timeline}
+      <VideoTimeline avatarId={liveTalkAvatar?.id ?? ""} avatarPosterUrl={liveTalkAvatar?.poster_url} initialTimeline={initialTimeline}
+        fps={timelineFps} onFpsChange={setTimelineFps} ref={timeline}
         backgroundUrl={selectedVideoBackground?.kind === "image" ? sceneBackgroundUrl(selectedVideoBackground) : undefined}
         previewClassName={selectedVideoOutputSize.previewClassName}
         backgroundColor={videoBackgroundColor ?? undefined}

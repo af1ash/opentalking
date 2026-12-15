@@ -21,6 +21,8 @@ from opentalking.export_store import PROJECT_MEDIA_KEY, create_video_export_from
 ROUTE = "/offline-video/livetalk"
 router = APIRouter(prefix=ROUTE, tags=["offline-video"])
 VIDEO_MODELS = {"musetalk", "latentsync"}
+TIMELINE_FPS_OPTIONS = {24, 30, 50}
+DEFAULT_TIMELINE_FPS = 24
 AUDIO_ID_HEADER = "X-LiveTalk-Audio-Id"
 TTS_MODEL_HEADER = "X-LiveTalk-TTS-Model"
 
@@ -330,6 +332,17 @@ async def generate_video(
         raise HTTPException(status_code=400, detail="请先生成或导入音频。")
     if audio_file.size is not None and not 0 < audio_file.size <= settings.video_creation_audio_max_bytes:
         raise HTTPException(status_code=413, detail="上传的音频为空或超过大小限制。")
+    fps = None
+    if timeline:
+        try:
+            config = json.loads(timeline)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="时间线 JSON 无效。") from exc
+        if not isinstance(config, dict):
+            raise HTTPException(status_code=400, detail="时间线 JSON 无效。")
+        fps = config.get("fps", DEFAULT_TIMELINE_FPS)
+        if type(fps) is not int or fps not in TIMELINE_FPS_OPTIONS:
+            raise HTTPException(status_code=400, detail="时间线帧率仅支持 24、30 或 50 fps。")
     snapshot, media_files = _parse_project(project, project_media or [], settings.export_max_bytes)
 
     async with _client(settings) as client:
@@ -339,6 +352,8 @@ async def generate_video(
             snapshot["title"] = title
             snapshot["model"] = model
             snapshot["voiceId"] = voice
+            if fps is not None:
+                snapshot["output"]["fps"] = fps
         filename = audio_file.filename or "audio.wav"
         uploaded = _payload(await client.post("audio/upload", data={
             "model_name": "upload", "message": message, "voice": voice,
@@ -349,8 +364,9 @@ async def generate_video(
         }
         if vscript:
             video_request["vscript"] = vscript
-        if timeline:
+        if fps is not None:
             video_request["timeline"] = timeline
+            video_request["fps"] = fps
         video = _payload(await client.post("video/create", json=video_request))
         video_id = _media_id(video, "video_file")
 

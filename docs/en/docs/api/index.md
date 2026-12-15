@@ -46,7 +46,7 @@ Avatar and action catalogs include `poster_url`. LiveTalk's `avatar/retrieve` id
 
 `POST /offline-video/livetalk/video` accepts a multipart form with the WAV file as `audio_file`, the timeline JSON string as `timeline`, and an optional motion-script array string as `vscript`. OpenTalking forwards the two text fields separately to LiveTalk's `POST /digital-human/api/video/create`. LiveTalk stores both fields and uses `vscript` to sequence motions.
 
-The timeline object contains `version: 1`, `time_unit: "seconds"`, the editing frame rate `fps: 30`, the total `duration`, and the ordered `clips` array.
+The timeline object contains `version: 1`, `time_unit: "seconds"`, the frame rate `fps`, the total `duration`, and the ordered `clips` array. The supported rates are 24, 30, and 50 fps, with 24 fps as the default. LiveTalk uses this value when exporting the video.
 The top-level `resolution` stores the selected output's pixel `width` and `height`, and `aspect_ratio` stores the selected aspect ratio, such as `"9:16"`.
 
 - Each clip has its own `id` and a `kind` of `video` or `audio`. Video tracks are 0 and 1, and the audio track is 2. Overlapping video clips favor the higher track and then the later array entry.

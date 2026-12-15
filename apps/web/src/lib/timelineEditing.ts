@@ -38,24 +38,25 @@ export function newClipId(): string {
   return `timeline-${clipIdPrefix}-${++clipSerial}`;
 }
 
-export const TIMELINE_FPS = 30;
-export const FRAME = 1 / TIMELINE_FPS;
+export const TIMELINE_FPS_OPTIONS = [24, 30, 50] as const;
+export type TimelineFps = (typeof TIMELINE_FPS_OPTIONS)[number];
+export const DEFAULT_TIMELINE_FPS: TimelineFps = 24;
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
-export const frameTime = (value: number) => Math.round(value * TIMELINE_FPS) / TIMELINE_FPS;
+export const frameTime = (value: number, fps: TimelineFps = DEFAULT_TIMELINE_FPS) => Math.round(value * fps) / fps;
 export const clipEnd = (clip: TimelineClip) => clip.start + clip.duration;
 export const sourceTime = (clip: TimelineClip, timelineTime: number) =>
   clip.sourceStart + clamp(timelineTime - clip.start, 0, clip.duration) * clip.playbackRate;
 
 export function serializeTimeline(
   clips: readonly TimelineClip[],
-  { width, height, aspectRatio }: { width: number; height: number; aspectRatio: string },
+  { width, height, aspectRatio, fps = DEFAULT_TIMELINE_FPS }: { width: number; height: number; aspectRatio: string; fps?: TimelineFps },
 ): string {
   return JSON.stringify({
     version: 1,
     resolution: { width, height },
     aspect_ratio: aspectRatio,
     time_unit: "seconds",
-    fps: TIMELINE_FPS,
+    fps,
     duration: clips.reduce((end, clip) => Math.max(end, clipEnd(clip)), 0),
     clips: clips.map((clip) => ({
       id: clip.id,
@@ -78,34 +79,38 @@ export function serializeTimeline(
   });
 }
 
-export function moveClip(clip: TimelineClip, start: number, track: number): TimelineClip {
-  return { ...clip, start: Math.max(0, frameTime(start)), track: clip.kind === "audio" ? 2 : clamp(Math.round(track), 0, 1) };
+export function moveClip(clip: TimelineClip, start: number, track: number, fps: TimelineFps = DEFAULT_TIMELINE_FPS): TimelineClip {
+  return { ...clip, start: Math.max(0, frameTime(start, fps)), track: clip.kind === "audio" ? 2 : clamp(Math.round(track), 0, 1) };
 }
 
 // Dragging an edge reveals/trims the source; the opposite timeline edge stays fixed.
-export function trimClip(clip: TimelineClip, side: "left" | "right", delta: number): TimelineClip {
-  const offset = frameTime(delta);
+export function trimClip(clip: TimelineClip, side: "left" | "right", delta: number, fps: TimelineFps = DEFAULT_TIMELINE_FPS): TimelineClip {
+  const offset = frameTime(delta, fps);
+  // A clip created at a higher rate can be shorter than one frame on the new grid.
+  const minDuration = Math.min(clip.duration, 1 / fps);
   if (side === "left") {
-    const change = clamp(offset, Math.max(-clip.start, -clip.sourceStart / clip.playbackRate), clip.duration - FRAME);
+    const change = clamp(offset, Math.max(-clip.start, -clip.sourceStart / clip.playbackRate), clip.duration - minDuration);
     return { ...clip, start: clip.start + change, sourceStart: Math.max(0, clip.sourceStart + change * clip.playbackRate), duration: clip.duration - change };
   }
   const available = (clip.sourceDuration - clip.sourceStart) / clip.playbackRate;
-  return { ...clip, duration: clamp(clip.duration + offset, FRAME, available) };
+  return { ...clip, duration: clamp(clip.duration + offset, minDuration, available) };
 }
 
 // Stretch keeps both source in/out points, changing speed instead of inventing frames.
-export function stretchClip(clip: TimelineClip, side: "left" | "right", delta: number): TimelineClip {
+export function stretchClip(clip: TimelineClip, side: "left" | "right", delta: number, fps: TimelineFps = DEFAULT_TIMELINE_FPS): TimelineClip {
   const sourceLength = clip.duration * clip.playbackRate;
-  const desired = clip.duration + frameTime(delta) * (side === "left" ? -1 : 1);
+  const desired = clip.duration + frameTime(delta, fps) * (side === "left" ? -1 : 1);
   const maxDuration = Math.min(sourceLength / 0.1, side === "left" ? clipEnd(clip) : Infinity);
-  const duration = clamp(desired, Math.max(FRAME, sourceLength / 8), maxDuration);
+  const minDuration = Math.max(Math.min(clip.duration, 1 / fps), sourceLength / 8);
+  const duration = clamp(desired, minDuration, maxDuration);
   return { ...clip, start: side === "left" ? clipEnd(clip) - duration : clip.start, duration, playbackRate: sourceLength / duration };
 }
 
-export function splitClip(clip: TimelineClip, time: number, rightId: string): [TimelineClip, TimelineClip] | null {
-  const cut = frameTime(time);
+export function splitClip(clip: TimelineClip, time: number, rightId: string, fps: TimelineFps = DEFAULT_TIMELINE_FPS): [TimelineClip, TimelineClip] | null {
+  const cut = frameTime(time, fps);
   const leftDuration = cut - clip.start;
-  if (leftDuration < FRAME - 1e-8 || clip.duration - leftDuration < FRAME - 1e-8) return null;
+  const minDuration = 1 / fps - 1e-8;
+  if (leftDuration < minDuration || clip.duration - leftDuration < minDuration) return null;
   return [
     { ...clip, duration: leftDuration },
     { ...clip, id: rightId, start: cut, sourceStart: clip.sourceStart + leftDuration * clip.playbackRate, duration: clip.duration - leftDuration },
@@ -147,9 +152,9 @@ export function replaceNarration(clips: TimelineClip[], narration: NarrationClip
   return [...untouched.map((clip) => shifted.get(clip.id) ?? clip), ...generated];
 }
 
-export function snapStart(clip: TimelineClip, start: number, clips: TimelineClip[], playhead: number, track: number, threshold: number): number {
+export function snapStart(clip: TimelineClip, start: number, clips: TimelineClip[], playhead: number, track: number, threshold: number, fps: TimelineFps = DEFAULT_TIMELINE_FPS): number {
   const targets = [0, playhead, ...clips.filter((item) => item.id !== clip.id && item.track === track).flatMap((item) => [item.start, clipEnd(item)])];
-  let result = Math.max(0, frameTime(start));
+  let result = Math.max(0, frameTime(start, fps));
   let distance = threshold;
   for (const target of targets) {
     for (const candidate of [target, target - clip.duration]) {
@@ -157,7 +162,7 @@ export function snapStart(clip: TimelineClip, start: number, clips: TimelineClip
       if (candidate >= 0 && difference < distance) { result = candidate; distance = difference; }
     }
   }
-  return Math.max(0, frameTime(result));
+  return Math.max(0, frameTime(result, fps));
 }
 
 export type TimelineHistory = { past: TimelineClip[][]; present: TimelineClip[]; future: TimelineClip[][] };

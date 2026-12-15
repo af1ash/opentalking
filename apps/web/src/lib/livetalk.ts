@@ -1,5 +1,5 @@
 import { apiGet, apiPostForm, apiPostResponse, buildApiUrl, type ExportVideoItem } from "./api";
-import { FRAME, type NarrationSourceMetadata, type TimelineSource } from "./timelineEditing";
+import type { NarrationSourceMetadata, TimelineSource } from "./timelineEditing";
 import type { OfflineVideoProject } from "./offlineVideoProject";
 
 const route = "/offline-video/livetalk";
@@ -28,7 +28,7 @@ export async function getLiveTalkActions(avatarId: string, signal: AbortSignal):
     url: buildApiUrl(item.url),
     posterUrl: poster_url ? buildApiUrl(poster_url) : undefined,
     packedAlpha: packed_alpha ?? undefined,
-    sourceDuration: typeof duration === "number" && Number.isFinite(duration) && duration >= FRAME ? duration : undefined,
+    sourceDuration: typeof duration === "number" && Number.isFinite(duration) && duration > 0 ? duration : undefined,
   }));
 }
 

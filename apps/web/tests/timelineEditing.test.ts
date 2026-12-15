@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  FRAME, clipEnd, emptyHistory, moveClip, replaceNarration, serializeTimeline, snapStart, sourceTime, splitClip,
+  DEFAULT_TIMELINE_FPS, TIMELINE_FPS_OPTIONS, clipEnd, emptyHistory, frameTime, moveClip, replaceNarration, serializeTimeline, snapStart, sourceTime, splitClip,
   stretchClip, timelineReducer, trimClip, type NarrationClip, type TimelineClip,
 } from "../src/lib/timelineEditing";
 
@@ -38,7 +38,7 @@ test("left trimming preserves the timeline and source out points and can restore
 
 test("right trimming is bounded by the source and keeps at least one frame", () => {
   near(trimClip(clip, "right", 100).duration, 10);
-  near(trimClip(clip, "right", -100).duration, FRAME);
+  near(trimClip(clip, "right", -100).duration, 1 / DEFAULT_TIMELINE_FPS);
   const spedUp = { ...clip, playbackRate: 2 };
   near(trimClip(spedUp, "right", 100).duration, 5);
   const left = trimClip(spedUp, "left", 1);
@@ -90,7 +90,7 @@ test("timeline JSON preserves track placement and the shared source of edited cl
   assert.ok(!timeline.includes("blob:"));
   assert.deepEqual(JSON.parse(timeline), {
     version: 1, resolution: { width: 720, height: 1280 }, aspect_ratio: "9:16",
-    time_unit: "seconds", fps: 30, duration: 14,
+    time_unit: "seconds", fps: 24, duration: 14,
     clips: [
       {
         id: "clip", kind: "video", track: 0, start: 7, duration: 2,
@@ -114,11 +114,26 @@ test("timeline JSON preserves track placement and the shared source of edited cl
   });
 });
 
+test("each selectable frame rate controls editing and is included in the render timeline", () => {
+  const time = 5.08;
+  const output = { width: 720, height: 1280, aspectRatio: "9:16" };
+  for (const fps of TIMELINE_FPS_OPTIONS) {
+    const expected = 5 + Math.round(0.08 * fps) / fps;
+    const moved = moveClip(clip, time, 0, fps);
+    near(moved.start, expected);
+    near(trimClip(clip, "right", -100, fps).duration, 1 / fps);
+    near(splitClip(clip, time, "right", fps)![1].start, expected);
+    assert.equal(JSON.parse(serializeTimeline([moved], { ...output, fps })).fps, fps);
+  }
+  const short = { ...clip, duration: 1 / 50 };
+  assert.deepEqual(trimClip(short, "left", 10, 24), short);
+});
+
 test("snapping aligns starts and ends to playhead and neighbors only in the target track", () => {
   const other = { ...clip, id: "other", start: 12, duration: 3 };
   near(snapStart(clip, 11.95, [clip, other], 20, 0, 0.2), 12);
   near(snapStart(clip, 7.95, [clip, other], 20, 0, 0.2), 8);
-  near(snapStart(clip, 11.9, [clip, other], 20, 1, 0.2), 11.9);
+  near(snapStart(clip, 11.9, [clip, other], 20, 1, 0.2), frameTime(11.9));
   near(snapStart(clip, 19.9, [clip], 20, 0, 0.2), 20);
 });
 

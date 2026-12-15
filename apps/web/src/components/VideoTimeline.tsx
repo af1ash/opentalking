@@ -2,7 +2,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useReducer, us
 import { TimelineTracks, formatTimelineTime } from "./TimelineTracks";
 import { MediaPoster } from "./MediaPoster";
 import { PackedAlphaVideo } from "./PackedAlphaVideo";
-import { FRAME, clipEnd, emptyHistory, newClipId, replaceNarration, sourceTime, timelineReducer, type NarrationClip, type TimelineSource } from "../lib/timelineEditing";
+import { clipEnd, emptyHistory, newClipId, replaceNarration, sourceTime, timelineReducer, type NarrationClip, type TimelineFps, type TimelineSource } from "../lib/timelineEditing";
 import type { LiveTalkAudio } from "../lib/livetalk";
 import type { EditableTimeline } from "../lib/offlineVideoProject";
 
@@ -19,6 +19,8 @@ export type TimelineEditor = {
 
 type Props = {
   avatarId: string;
+  fps: TimelineFps;
+  onFpsChange: (fps: TimelineFps) => void;
   initialTimeline?: EditableTimeline;
   avatarPosterUrl?: string | null;
   audioPanel: ReactNode;
@@ -33,7 +35,7 @@ type Props = {
 
 async function readDuration(source: TimelineSource, signal: AbortSignal): Promise<number> {
   const duration = source.sourceDuration;
-  if (duration != null && Number.isFinite(duration) && duration >= FRAME) return duration;
+  if (duration != null && Number.isFinite(duration) && duration > 0) return duration;
   return new Promise((resolve, reject) => {
     const media = document.createElement(source.kind);
     const abort = () => finish("读取已取消");
@@ -46,7 +48,7 @@ async function readDuration(source: TimelineSource, signal: AbortSignal): Promis
       media.removeAttribute("src");
       media.load();
       if (error) reject(new Error(error));
-      else if (!Number.isFinite(duration) || duration < FRAME) reject(new Error("素材时长无效"));
+      else if (!Number.isFinite(duration) || duration <= 0) reject(new Error("素材时长无效"));
       else resolve(duration);
     }
     signal.addEventListener("abort", abort, { once: true });
@@ -84,7 +86,7 @@ async function readWaveform(blob: Blob) {
 }
 
 export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTimeline({
-  avatarId, avatarPosterUrl, initialTimeline, previewClassName, backgroundColor, backgroundUrl, avatarLayer,
+  avatarId, fps, onFpsChange, avatarPosterUrl, initialTimeline, previewClassName, backgroundColor, backgroundUrl, avatarLayer,
   audioPanel, assetPanel, generationAction, previewControls,
 }, ref) {
   const [history, dispatch] = useReducer(timelineReducer, {
@@ -92,6 +94,7 @@ export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTim
   });
   const clips = history.present;
   const duration = Math.max(0, ...clips.map(clipEnd));
+  const frameDuration = 1 / fps;
   const [studioPanel, setStudioPanel] = useState<(typeof STUDIO_PANELS)[number][0]>("preview");
   const [track, setTrack] = useState(initialTimeline?.track ?? 0);
   const [locked, setLocked] = useState<number[]>(initialTimeline?.locked ?? []);
@@ -263,7 +266,7 @@ export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTim
     return () => cancelAnimationFrame(frame);
   }, [playing, duration]);
 
-  const previewTime = duration > 0 && time >= duration ? Math.max(0, duration - FRAME / 2) : time;
+  const previewTime = duration > 0 && time >= duration ? Math.max(0, duration - frameDuration / 2) : time;
   useEffect(() => {
     for (const clip of clips) {
       const element = media.current.get(clip.id);
@@ -310,8 +313,8 @@ export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTim
 
   function stepToBoundary(direction: -1 | 1) {
     const points = [...new Set([0, duration, ...clips.flatMap((clip) => [clip.start, clipEnd(clip)])])].sort((a, b) => a - b);
-    seek(direction < 0 ? [...points].reverse().find((point) => point < time - FRAME / 2) ?? 0
-      : points.find((point) => point > time + FRAME / 2) ?? duration);
+    seek(direction < 0 ? [...points].reverse().find((point) => point < time - frameDuration / 2) ?? 0
+      : points.find((point) => point > time + frameDuration / 2) ?? duration);
   }
 
   function capturePoster(video: HTMLVideoElement, url: string) {
@@ -374,7 +377,7 @@ export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTim
           </div>
         </div>
         <div className="timeline-transport">
-          <input aria-label="播放位置" className="w-full" type="range" min={0} max={duration || 1} step={FRAME} value={Math.min(time, duration)} disabled={!duration} onChange={event => seek(Number(event.target.value))} />
+          <input aria-label="播放位置" className="w-full" type="range" min={0} max={duration || 1} step={frameDuration} value={Math.min(time, duration)} disabled={!duration} onChange={event => seek(Number(event.target.value))} />
           <div className="timeline-transport-controls">
             <span className="text-xs tabular-nums text-slate-600">{formatTimelineTime(time)} / {formatTimelineTime(duration)}</span>
             <div className="flex items-center gap-1">
@@ -392,7 +395,7 @@ export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTim
       </section>
       {assetPanel}
     </div>
-    <TimelineTracks clips={clips} time={time} onSeek={seek} onEditStart={() => setPlaying(false)} dispatch={dispatch}
+    <TimelineTracks clips={clips} fps={fps} onFpsChange={onFpsChange} time={time} onSeek={seek} onEditStart={() => setPlaying(false)} dispatch={dispatch}
       posters={posters} waveforms={waveforms} showSecondVideo={track === 1} locked={locked}
       canUndo={history.past.length > 0} canRedo={history.future.length > 0} generationAction={generationAction}
       onToggleLock={(lane) => {

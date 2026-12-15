@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { getLiveTalkActions, type LiveTalkAction } from "../lib/livetalk";
 import { formatTimelineTime } from "./TimelineTracks";
-import { FRAME, type TimelineSource } from "../lib/timelineEditing";
+import type { TimelineSource } from "../lib/timelineEditing";
 import { MediaPoster } from "./MediaPoster";
 import { PackedAlphaVideo } from "./PackedAlphaVideo";
 
@@ -67,7 +67,7 @@ export function AvatarActionLibrary({ avatarId, avatarName, onAdd, onImport }: P
                   }}
                   onLoadedMetadata={(event) => {
                     const measured = event.currentTarget.duration;
-                    if (Number.isFinite(measured) && measured >= FRAME) {
+                    if (Number.isFinite(measured) && measured > 0) {
                       setDurations((current) => ({ ...current, [source.id]: measured }));
                     }
                   }} />
