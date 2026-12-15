@@ -12,6 +12,7 @@ from pydantic import SecretStr
 from apps.api.routes import exports, livetalk
 
 VOICE_ID = "00000000-0000-0000-0000-000000000001"
+EMOTION_ID = "00000000-0000-0000-0000-000000000006"
 AUDIO_ID = "00000000-0000-0000-0000-000000000002"
 AVATAR_ID = "00000000-0000-0000-0000-000000000003"
 VIDEO_ID = "00000000-0000-0000-0000-000000000004"
@@ -38,7 +39,18 @@ def _api(monkeypatch, tmp_path, handler):
     return TestClient(app)
 
 
-def test_voice_list_and_audio_use_livetalk_contract(monkeypatch, tmp_path):
+@pytest.mark.parametrize(("speech_options", "forwarded_options"), [
+    ({}, {"duration_factor": 1.0, "emo_alpha": 1.0}),
+    (
+        {"duration_factor": 0.5, "emo_alpha": 0.0, "emo_prompt_id": EMOTION_ID},
+        {"duration_factor": 0.5, "emo_alpha": 0.0, "emo_prompt_id": EMOTION_ID},
+    ),
+    (
+        {"duration_factor": 2.0, "emo_alpha": 0.75, "emo_prompt_id": ""},
+        {"duration_factor": 2.0, "emo_alpha": 0.75},
+    ),
+])
+def test_voice_list_and_audio_use_livetalk_contract(monkeypatch, tmp_path, speech_options, forwarded_options):
     seen = []
 
     def upstream(req):
@@ -47,11 +59,17 @@ def test_voice_list_and_audio_use_livetalk_contract(monkeypatch, tmp_path):
         seen.append(route)
         if route.endswith("/voice/retrieve"):
             assert req.method == "GET"
+            if req.url.params["material_type"] == "emotion":
+                return httpx.Response(200, json={"status": "success", "data": {"voices": [
+                    {"id": EMOTION_ID, "name": "愉快", "wav_file": "/media/emotion.wav"},
+                ]}})
             assert req.url.params["material_type"] == "timbre"
             return httpx.Response(200, json={"status": "success", "data": {"voices": [{"id": VOICE_ID, "name": "主播"}]}})
         if route.endswith("/audio/create"):
             assert req.method == "POST"
-            assert json.loads(req.content) == {"voice_id": VOICE_ID, "message": "测试", "model_name": "indextts2_5"}
+            assert json.loads(req.content) == {
+                "voice_id": VOICE_ID, "message": "测试", "model_name": "indextts2_5", **forwarded_options,
+            }
             return httpx.Response(200, json={"id": AUDIO_ID, "audio_file": "/media/audio.wav"})
         assert route.endswith("/audio/stream")
         assert req.url.params["audio_id"] == AUDIO_ID
@@ -59,12 +77,27 @@ def test_voice_list_and_audio_use_livetalk_contract(monkeypatch, tmp_path):
 
     with _api(monkeypatch, tmp_path, upstream) as api:
         assert api.get(f"{ROUTE}/voices").json()["items"][0]["id"] == VOICE_ID
-        audio = api.post(f"{ROUTE}/audio", json={"text": " 测试 ", "voice_id": VOICE_ID})
+        emotion, = api.get(f"{ROUTE}/voices", params={"material_type": "emotion"}).json()["items"]
+        assert emotion["id"] == EMOTION_ID and emotion["sample_url"] is None
+        audio = api.post(f"{ROUTE}/audio", json={"text": " 测试 ", "voice_id": VOICE_ID, **speech_options})
         assert audio.headers["content-type"] == "audio/wav"
         assert audio.headers["X-LiveTalk-Audio-Id"] == AUDIO_ID
         assert audio.headers["X-LiveTalk-TTS-Model"] == "indextts2_5"
         assert audio.content == b"test-wav"
-    assert seen == [f"/digital-human/api/{path}" for path in ("voice/retrieve", "audio/create", "audio/stream")]
+    assert seen == [f"/digital-human/api/{path}" for path in ("voice/retrieve", "voice/retrieve", "audio/create", "audio/stream")]
+
+
+@pytest.mark.parametrize("invalid_option", [
+    {"duration_factor": 0.49}, {"duration_factor": 2.01},
+    {"emo_alpha": -0.01}, {"emo_alpha": 1.01}, {"emo_prompt_id": "invalid-id"},
+])
+def test_audio_rejects_invalid_speech_options_before_calling_livetalk(monkeypatch, tmp_path, invalid_option):
+    def upstream(_req):
+        pytest.fail("Invalid settings should not reach LiveTalk")
+
+    with _api(monkeypatch, tmp_path, upstream) as api:
+        response = api.post(f"{ROUTE}/audio", json={"text": "测试", "voice_id": VOICE_ID, **invalid_option})
+        assert response.status_code == 422
 
 
 @pytest.mark.parametrize("script_fields", [(), ("vscript",), ("timeline",), ("vscript", "timeline")])

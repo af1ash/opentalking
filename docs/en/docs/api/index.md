@@ -55,6 +55,8 @@ The top-level `resolution` stores the selected output's pixel `width` and `heigh
 
 `POST /offline-video/livetalk/audio` returns WAV with the audio UUID and model in the `X-LiveTalk-Audio-Id` and `X-LiveTalk-TTS-Model` response headers.
 
+The audio request accepts `duration_factor` (0.5–2.0, default 1.0), `emo_alpha` (0–1.0, default 1.0), and an optional `emo_prompt_id`. `GET /offline-video/livetalk/voices?material_type=emotion` forwards LiveTalk's `voice/retrieve` and supplies reference IDs for `emo_prompt_id`. Generated narration records the synthesis settings in its timeline `source`.
+
 Video generation currently uses the mixed WAV. The timeline JSON is stored with the job, and source media files are separate from the JSON.
 When uploading the mix, `message` contains the original narration text joined with newlines in clip start order. The `voice` field carries the LiveTalk voice UUID selected at generation time. Local audio without narration text contributes only to the mix.
 

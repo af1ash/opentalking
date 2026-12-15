@@ -227,8 +227,18 @@ body:has(.timeline-app-shell) {
   font-size: .8125rem;
   line-height: 1.4;
 }
-.timeline-text-controls label { display: flex; flex: 1; align-items: center; gap: 5px; font-size: .75rem; }
-.timeline-text-controls select {
+.timeline-text-controls label, .timeline-text-setting {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 5px;
+  font-size: .75rem;
+  white-space: nowrap;
+}
+.timeline-text-controls input[type="range"], .timeline-text-setting :is(input, select) { min-width: 0; flex: 1; }
+.timeline-text-card output { font-variant-numeric: tabular-nums; }
+.timeline-text-setting select {
   border: 1px solid #e2e8f0;
   border-radius: 5px;
   padding: 3px 6px;

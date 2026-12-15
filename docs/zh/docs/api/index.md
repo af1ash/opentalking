@@ -54,6 +54,8 @@ multipart 上传（`multipart/form-data`）。
 
 `POST /offline-video/livetalk/audio` 返回 WAV，响应头 `X-LiveTalk-Audio-Id` 和 `X-LiveTalk-TTS-Model` 提供生成的音频 UUID 和合成模型。
 
+音频请求接受 `duration_factor`（0.5–2.0，默认 1.0）、`emo_alpha`（0–1.0，默认 1.0）和可选的 `emo_prompt_id`（默认空）。`GET /offline-video/livetalk/voices?material_type=emotion` 转发 LiveTalk 的 `voice/retrieve`，返回的情绪素材 ID 用于 `emo_prompt_id`。生成配音的时间线 `source` 会记录此次合成的参数。
+
 当前视频合成使用已混合的 WAV。时间线 JSON 随任务保存，源媒体文件独立于 JSON。
 上传混合音频时，`message` 传入按片段起始时间排列、用换行拼接的配音原文，`voice` 传入生成时选中的 LiveTalk 音色 UUID。本地导入的音频没有配音文案时只参与混音。
 

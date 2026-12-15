@@ -119,6 +119,8 @@ The new **离线视频制作** (Offline Video Production) tab keeps the original
 
 Preview the composition in the center and edit clips on the timeline below. The upper-right corner of the video preview contains the aspect ratio, resolution, and preview playback controls. The Composition tab in the Video Assets panel controls the background and avatar placement. The play button on each text card synthesizes speech for preview. **全部生成音频** (Generate All Audio) and the regenerate button on each card add narration and its asset metadata to the timeline. On the timeline toolbar, choose a model and click **生成与保存** (Generate and Save) to generate a video from the audio track. Add audio to the timeline before generating video. Add the finished asset to the timeline from the Video Assets panel.
 
+Each text card has its own speech duration factor, emotion weight, and optional emotion reference. These settings apply to preview, single-card regeneration, and batch generation. With IndexTTS 2.5, a higher duration factor produces longer speech.
+
 The timeline has two video tracks and one audio track. Clips append sequentially on their track. Drag clips to move them, including between the two video tracks; audio stays on its audio track. Drag either edge to trim or restore source media. Select **变速拉伸** (speed stretch) in the edge-operation selector to preserve the source in/out points while changing speed (0.1×–8×).
 
 Click the ruler or an empty lane to seek, then select a clip and click Split or press `S`. Split clips preserve continuous source timing, including after trimming or speed changes. Zoom with the slider; snapping aligns moving clips to the playhead and same-track boundaries. Hold Shift while dragging to disable snapping temporarily.

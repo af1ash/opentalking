@@ -3,13 +3,14 @@ from __future__ import annotations
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Literal
 from uuid import UUID
 
 import anyio
 import httpx
 from fastapi import APIRouter, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from starlette.concurrency import run_in_threadpool
 
 from opentalking.core.config import Settings
@@ -25,6 +26,14 @@ TTS_MODEL_HEADER = "X-LiveTalk-TTS-Model"
 class SpeechRequest(BaseModel):
     text: str = Field(min_length=1, max_length=1000)
     voice_id: UUID
+    duration_factor: float = Field(default=1.0, ge=0.5, le=2.0)
+    emo_alpha: float = Field(default=1.0, ge=0.0, le=1.0)
+    emo_prompt_id: UUID | None = None
+
+    @field_validator("emo_prompt_id", mode="before")
+    @classmethod
+    def normalize_empty_emotion(cls, value):
+        return None if value == "" else value
 
 
 @asynccontextmanager
@@ -73,12 +82,13 @@ def _media_id(record: dict, field: str) -> str:
         raise HTTPException(status_code=502, detail="LiveTalk 未返回可用的媒体文件。") from exc
 
 
-async def _create_audio(client: httpx.AsyncClient, settings: Settings, text: str, voice_id: UUID) -> str:
-    if not text.strip():
+async def _create_audio(client: httpx.AsyncClient, settings: Settings, body: SpeechRequest) -> str:
+    text = body.text.strip()
+    if not text:
         raise HTTPException(status_code=400, detail="请输入配音文本。")
     result = _payload(await client.post("audio/create", json={
-        "message": text.strip(),
-        "voice_id": str(voice_id),
+        **body.model_dump(mode="json", exclude={"text"}, exclude_none=True),
+        "message": text,
         "model_name": settings.livetalk_tts_model,
     }))
     return _media_id(result, "audio_file")
@@ -211,18 +221,18 @@ async def action_poster(action_id: UUID, request: Request):
 
 
 @router.get("/voices")
-async def list_voices(request: Request):
+async def list_voices(request: Request, material_type: Literal["timbre", "emotion"] = "timbre"):
     async with _client(request.app.state.settings) as client:
-        result = _payload(await client.get("voice/retrieve", params={"material_type": "timbre"}))
+        result = _payload(await client.get("voice/retrieve", params={"material_type": material_type}))
     voices = result.get("voices")
     if not isinstance(voices, list):
-        raise HTTPException(status_code=502, detail="LiveTalk 未返回音色列表。")
+        raise HTTPException(status_code=502, detail="LiveTalk 未返回语音素材列表。")
     return {"items": [
         {
             "id": voice["id"],
             "name": voice["name"],
             "description": voice.get("description"),
-            "sample_url": f"{ROUTE}/voices/{voice['id']}/sample" if voice.get("wav_file") else None,
+            "sample_url": f"{ROUTE}/voices/{voice['id']}/sample" if material_type == "timbre" and voice.get("wav_file") else None,
         }
         for voice in voices
     ]}
@@ -244,7 +254,7 @@ async def play_voice_sample(voice_id: UUID, request: Request):
 async def generate_audio(body: SpeechRequest, request: Request):
     settings = request.app.state.settings
     async with _client(settings) as client:
-        audio_id = await _create_audio(client, settings, body.text, body.voice_id)
+        audio_id = await _create_audio(client, settings, body)
         async with client.stream("GET", "audio/stream", params={"audio_id": audio_id}) as upstream:
             wav = b"".join([chunk async for chunk in _media_chunks(upstream, settings.video_creation_audio_max_bytes)])
     return Response(wav, media_type="audio/wav", headers={

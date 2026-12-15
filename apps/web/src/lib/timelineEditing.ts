@@ -5,6 +5,9 @@ export type NarrationSourceMetadata = {
   voice_id: string;
   model_name: string;
   mime_type: string;
+  duration_factor?: number;
+  emo_alpha?: number;
+  emo_prompt_id?: string;
 };
 
 export type TimelineSource = {

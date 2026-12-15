@@ -30,7 +30,7 @@ import {
   type VideoCreationRTMPSJob,
   type VoiceCatalogItem,
 } from "../lib/api";
-import { createLiveTalkVideo, getLiveTalkAvatars, getLiveTalkVoices, LIVETALK_VIDEO_MODELS, synthesizeLiveTalkAudio, type LiveTalkAvatar, type LiveTalkModel, type LiveTalkVoice } from "../lib/livetalk";
+import { createLiveTalkVideo, getLiveTalkAvatars, getLiveTalkVoices, LIVETALK_VIDEO_MODELS, synthesizeLiveTalkAudio, type LiveTalkAvatar, type LiveTalkModel, type LiveTalkSpeechSettings, type LiveTalkVoice } from "../lib/livetalk";
 import { renderTimelineAudio } from "../lib/timelineAudio";
 import { serializeTimeline } from "../lib/timelineEditing";
 import type { VoiceCloneApplication } from "../lib/voiceCloneApply";
@@ -882,9 +882,9 @@ export function VideoCreationWorkspace({
     return () => { cancelled = true; };
   }, [timelineMode]);
 
-  const synthesizeTimelineSpeech = useCallback((previewText: string) => {
+  const synthesizeTimelineSpeech = useCallback((previewText: string, settings: LiveTalkSpeechSettings) => {
     if (!selectedLiveTalkVoiceId) throw new Error(liveTalkVoiceError || "请先选择 LiveTalk 音色。");
-    return synthesizeLiveTalkAudio(previewText, selectedLiveTalkVoiceId);
+    return synthesizeLiveTalkAudio(previewText, selectedLiveTalkVoiceId, settings);
   }, [selectedLiveTalkVoiceId, liveTalkVoiceError]);
 
   const synthesizeSpeech = useCallback((previewText: string) => {

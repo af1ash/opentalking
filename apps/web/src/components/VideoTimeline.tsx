@@ -4,7 +4,7 @@ import { MediaPoster } from "./MediaPoster";
 import { FRAME, clipEnd, emptyHistory, newClipId, replaceNarration, sourceTime, timelineReducer, type NarrationClip, type TimelineClip, type TimelineSource } from "../lib/timelineEditing";
 import type { LiveTalkAudio } from "../lib/livetalk";
 
-export type NarrationAudio = LiveTalkAudio & { id: string; name: string; text: string; playbackRate: number };
+export type NarrationAudio = LiveTalkAudio & { id: string; name: string; text: string };
 
 export type TimelineEditor = {
   add: (source: TimelineSource) => void;
@@ -193,7 +193,7 @@ export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTim
           const length = await readDuration(source, signal);
           narration.push({
             ...source, id: newClipId(), sourceId: source.id, narrationId: segment.id, track: 2, start: 0, sourceStart: 0, sourceDuration: length,
-            duration: length / segment.playbackRate, playbackRate: segment.playbackRate, narrationText: segment.text,
+            duration: length, playbackRate: 1, narrationText: segment.text,
           });
         }
         if (signal.aborted) throw new Error("时间线已关闭。");

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ApiError } from "../lib/api";
 import { newClipId } from "../lib/timelineEditing";
-import type { LiveTalkAudio } from "../lib/livetalk";
+import { getLiveTalkVoices, type LiveTalkAudio, type LiveTalkSpeechSettings, type LiveTalkVoice } from "../lib/livetalk";
 import type { NarrationAudio, TimelineEditor } from "./VideoTimeline";
 
-type Block = { id: string; text: string; rate: number };
+type Block = LiveTalkSpeechSettings & { id: string; text: string; emo_prompt_id: string };
 type Props = {
   visible: boolean;
   initialText: string;
@@ -14,15 +14,14 @@ type Props = {
   voiceSampleUrl?: string;
   settings: ReactNode;
   onTextChange: (text: string) => void;
-  synthesize: (text: string) => Promise<LiveTalkAudio>;
+  synthesize: (text: string, settings: LiveTalkSpeechSettings) => Promise<LiveTalkAudio>;
   timeline: RefObject<TimelineEditor>;
 };
 
-const RATES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const blockNumber = (index: number) => String(index + 1).padStart(2, "0");
 
 function newBlock(text = ""): Block {
-  return { id: newClipId(), text, rate: 1 };
+  return { id: newClipId(), text, duration_factor: 1, emo_alpha: 1, emo_prompt_id: "" };
 }
 
 export function TimelineAudioPanel({
@@ -38,6 +37,8 @@ export function TimelineAudioPanel({
   const [voicePlaying, setVoicePlaying] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [emotions, setEmotions] = useState<LiveTalkVoice[]>([]);
+  const [emotionError, setEmotionError] = useState(false);
   const mounted = useRef(false);
   const focusId = useRef<string | null>(null);
   const audio = useRef<HTMLAudioElement>(null);
@@ -60,6 +61,16 @@ export function TimelineAudioPanel({
   }, [visible]);
 
   useEffect(() => {
+    const controller = new AbortController();
+    void getLiveTalkVoices("emotion", controller.signal).then((items) => {
+      if (!controller.signal.aborted) setEmotions(items);
+    }).catch(() => {
+      if (!controller.signal.aborted) setEmotionError(true);
+    });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
     const player = voiceAudio.current;
     setVoicePlaying(false);
     return () => player?.pause();
@@ -69,6 +80,10 @@ export function TimelineAudioPanel({
     setBlocks(next);
     setNotice("");
     onTextChange(next.map((block) => block.text.trim()).filter(Boolean).join("\n"));
+  }
+
+  function updateBlock(id: string, patch: Partial<Omit<Block, "id">>) {
+    update(blocks.map((block) => block.id === id ? { ...block, ...patch } : block));
   }
 
   function add() {
@@ -136,22 +151,25 @@ export function TimelineAudioPanel({
     });
   }
 
-  function preview(id: string, text: string, rate: number) {
-    if (playing === id) {
+  function synthesizeBlock({ text, duration_factor, emo_alpha, emo_prompt_id }: Block) {
+    return synthesize(text.trim(), { duration_factor, emo_alpha, emo_prompt_id });
+  }
+
+  function preview(block: Block) {
+    if (playing === block.id) {
       audio.current?.pause();
       return;
     }
-    void run(id, async () => {
-      const { blob } = await synthesize(text.trim());
+    void run(block.id, async () => {
+      const { blob } = await synthesizeBlock(block);
       const player = audio.current;
       if (!player || !visible || player.closest("[hidden]")) return;
       timeline.current?.pause();
       if (url.current) URL.revokeObjectURL(url.current);
       url.current = URL.createObjectURL(blob);
       player.src = url.current;
-      player.playbackRate = rate;
       await player.play();
-      if (mounted.current) setPlaying(id);
+      if (mounted.current) setPlaying(block.id);
     });
   }
 
@@ -162,10 +180,10 @@ export function TimelineAudioPanel({
         const index = blocks.indexOf(block);
         const text = block.text.trim();
         if (!text) continue;
-        const generated = await synthesize(text);
+        const generated = await synthesizeBlock(block);
         if (!mounted.current) return;
         segments.push({
-          id: block.id, name: `${blockNumber(index)} · ${voiceLabel}`, playbackRate: block.rate, text,
+          id: block.id, name: `${blockNumber(index)} · ${voiceLabel}`, text,
           ...generated,
         });
       }
@@ -194,6 +212,7 @@ export function TimelineAudioPanel({
           onClick={() => setVoiceOpen(!voiceOpen)}>切换音色 <span aria-hidden="true">{voiceOpen ? "▴" : "▾"}</span></button>
       </div>
       {voiceOpen && <fieldset disabled={Boolean(busy)} className="timeline-voice-settings">{settings}</fieldset>}
+      {emotionError && <p role="status" className="text-xs text-amber-700">暂时无法加载情绪参考。</p>}
       <div className="timeline-text-list">
         {blocks.map((block, index) => {
           const label = `文本 ${blockNumber(index)}`;
@@ -230,17 +249,32 @@ export function TimelineAudioPanel({
                   node.focus();
                 }
               }}
-              onChange={(event) => update(blocks.map((item) => item.id === block.id ? { ...item, text: event.target.value } : item))} />
+              onChange={(event) => updateBlock(block.id, { text: event.target.value })} />
             <div className="timeline-text-controls">
-              <label>语速 <select aria-label={`${label}语速`} value={block.rate} disabled={Boolean(busy)}
-                onChange={(event) => update(blocks.map((item) => item.id === block.id ? { ...item, rate: Number(event.target.value) } : item))}>
-                {RATES.map((rate) => <option key={rate} value={rate}>{rate === 1 ? "1.0" : rate}×</option>)}
-              </select></label>
+              <label title="duration_factor（时长系数）">语速
+                <input aria-label={`${label}语速`} type="range" min={0.5} max={2} step={0.05}
+                  value={block.duration_factor} disabled={Boolean(busy)}
+                  onChange={(event) => updateBlock(block.id, { duration_factor: Number(event.target.value) })} />
+                <output>{block.duration_factor.toFixed(2)}</output>
+              </label>
               <button type="button" className="timeline-button" aria-label={playing === block.id ? `停止试听${label}` : `试听${label}`}
-                disabled={Boolean(busy) || !block.text.trim()} onClick={() => preview(block.id, block.text, block.rate)}>{playing === block.id ? "Ⅱ" : "▶"}</button>
+                disabled={Boolean(busy) || !block.text.trim()} onClick={() => preview(block)}>{playing === block.id ? "Ⅱ" : "▶"}</button>
               <button type="button" className="timeline-button" title={`生成或更新${label}的配音`} aria-label={`生成或更新${label}的配音`}
                 disabled={Boolean(busy) || !block.text.trim()} onClick={() => generate([block], block.id)}>↻</button>
             </div>
+            <label className="timeline-text-setting">情绪权重
+              <input aria-label={`${label}情绪权重`} type="range" min={0} max={1} step={0.05}
+                value={block.emo_alpha} disabled={Boolean(busy)}
+                onChange={(event) => updateBlock(block.id, { emo_alpha: Number(event.target.value) })} />
+              <output>{block.emo_alpha.toFixed(2)}</output>
+            </label>
+            <label className="timeline-text-setting">情绪参考
+              <select aria-label={`${label}情绪参考`} value={block.emo_prompt_id} disabled={Boolean(busy)}
+                onChange={(event) => updateBlock(block.id, { emo_prompt_id: event.target.value })}>
+                <option value="">无</option>
+                {emotions.map((emotion) => <option key={emotion.id} value={emotion.id}>{emotion.name}</option>)}
+              </select>
+            </label>
           </article>;
         })}
       </div>

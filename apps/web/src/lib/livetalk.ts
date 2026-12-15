@@ -29,22 +29,28 @@ export async function getLiveTalkActions(avatarId: string, signal: AbortSignal):
   }));
 }
 
-export async function getLiveTalkVoices(): Promise<LiveTalkVoice[]> {
-  const result = await apiGet<{ items: LiveTalkVoice[] }>(`${route}/voices`);
+export async function getLiveTalkVoices(materialType: "timbre" | "emotion" = "timbre", signal?: AbortSignal): Promise<LiveTalkVoice[]> {
+  const result = await apiGet<{ items: LiveTalkVoice[] }>(`${route}/voices?material_type=${materialType}`, { signal });
   return result.items;
 }
 
 export type LiveTalkAudio = { blob: Blob; audioMetadata: NarrationSourceMetadata };
+export type LiveTalkSpeechSettings = {
+  duration_factor: number;
+  emo_alpha: number;
+  emo_prompt_id?: string;
+};
 
-export async function synthesizeLiveTalkAudio(text: string, voiceId: string): Promise<LiveTalkAudio> {
-  const response = await apiPostResponse(`${route}/audio`, { text, voice_id: voiceId });
+export async function synthesizeLiveTalkAudio(text: string, voiceId: string, settings: LiveTalkSpeechSettings): Promise<LiveTalkAudio> {
+  const params = { ...settings, emo_prompt_id: settings.emo_prompt_id || undefined };
+  const response = await apiPostResponse(`${route}/audio`, { text, voice_id: voiceId, ...params });
   const audioId = response.headers.get("X-LiveTalk-Audio-Id");
   const modelName = response.headers.get("X-LiveTalk-TTS-Model");
   if (!audioId || !modelName) throw new Error("LiveTalk 音频响应缺少素材记录。");
   const blob = await response.blob();
   return {
     blob,
-    audioMetadata: { audio_id: audioId, voice_id: voiceId, model_name: modelName, mime_type: blob.type },
+    audioMetadata: { audio_id: audioId, voice_id: voiceId, model_name: modelName, mime_type: blob.type, ...params },
   };
 }
 
