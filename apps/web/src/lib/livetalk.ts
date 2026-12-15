@@ -10,6 +10,7 @@ export type LiveTalkAction = TimelineSource & { origin: "livetalk_action" };
 type LiveTalkActionItem = Pick<TimelineSource, "id" | "name" | "kind" | "url"> & {
   duration?: number | null;
   poster_url?: string;
+  packed_alpha?: boolean | null;
 };
 export type LiveTalkModel = "musetalk" | "latentsync";
 export const LIVETALK_VIDEO_MODELS: LiveTalkModel[] = ["musetalk", "latentsync"];
@@ -21,11 +22,12 @@ export async function getLiveTalkAvatars(signal: AbortSignal): Promise<LiveTalkA
 
 export async function getLiveTalkActions(avatarId: string, signal: AbortSignal): Promise<LiveTalkAction[]> {
   const { items } = await apiGet<{ items: LiveTalkActionItem[] }>(`${route}/avatars/${encodeURIComponent(avatarId)}/actions`, { signal });
-  return items.map(({ duration, poster_url, ...item }) => ({
+  return items.map(({ duration, poster_url, packed_alpha, ...item }) => ({
     ...item,
     origin: "livetalk_action",
     url: buildApiUrl(item.url),
     posterUrl: poster_url ? buildApiUrl(poster_url) : undefined,
+    packedAlpha: packed_alpha ?? undefined,
     sourceDuration: typeof duration === "number" && Number.isFinite(duration) && duration >= FRAME ? duration : undefined,
   }));
 }

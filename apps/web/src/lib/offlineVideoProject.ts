@@ -1,5 +1,5 @@
 import { apiGet, buildApiDownloadUrl, buildApiUrl, type ExportVideoItem } from "./api";
-import type { LiveTalkAvatar, LiveTalkModel, LiveTalkSpeechSettings } from "./livetalk";
+import { getLiveTalkActions, type LiveTalkAvatar, type LiveTalkModel, type LiveTalkSpeechSettings } from "./livetalk";
 import type { TimelineClip, TimelineSource } from "./timelineEditing";
 
 export type NarrationBlock = LiveTalkSpeechSettings & { id: string; text: string; emo_prompt_id: string };
@@ -40,7 +40,18 @@ const liveTalkRoute = "/offline-video/livetalk";
 const projectRoute = (exportId: string) => `/exports/videos/${encodeURIComponent(exportId)}/project`;
 
 export async function loadOfflineVideoProject(exportId: string, signal: AbortSignal): Promise<SavedOfflineVideo> {
-  return apiGet<SavedOfflineVideo>(projectRoute(exportId), { signal });
+  const saved = await apiGet<SavedOfflineVideo>(projectRoute(exportId), { signal });
+  const { clips } = saved.project.timeline;
+  if (clips.some((clip) => clip.origin === "livetalk_action" && clip.packedAlpha === undefined)) {
+    const actions = await getLiveTalkActions(saved.project.avatar.id, signal).catch(() => []);
+    const formats = new Map(actions.map((action) => [action.id, action.packedAlpha]));
+    for (const clip of clips) {
+      if (clip.origin === "livetalk_action" && clip.packedAlpha === undefined) {
+        clip.packedAlpha = formats.get(clip.sourceId);
+      }
+    }
+  }
+  return saved;
 }
 
 export async function archiveProjectTimeline({ clips, imports, track, locked }: EditableTimeline) {

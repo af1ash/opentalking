@@ -1,6 +1,7 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useReducer, useRef, useState, type ReactNode } from "react";
 import { TimelineTracks, formatTimelineTime } from "./TimelineTracks";
 import { MediaPoster } from "./MediaPoster";
+import { PackedAlphaVideo } from "./PackedAlphaVideo";
 import { FRAME, clipEnd, emptyHistory, newClipId, replaceNarration, sourceTime, timelineReducer, type NarrationClip, type TimelineSource } from "../lib/timelineEditing";
 import type { LiveTalkAudio } from "../lib/livetalk";
 import type { EditableTimeline } from "../lib/offlineVideoProject";
@@ -358,12 +359,16 @@ export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTim
                 if (node) media.current.set(clip.id, node);
                 else media.current.delete(clip.id);
               } };
-              return clip.kind === "audio" ? <audio key={clip.id} {...props} preload="auto" ref={(node) => {
+              if (clip.kind === "audio") return <audio key={clip.id} {...props} preload="auto" ref={(node) => {
                 if (node) node.volume = volume;
                 props.ref(node);
-              }} /> : <video key={clip.id} {...props} poster={clip.posterUrl}
+              }} />;
+              const Preview = clip.packedAlpha ? PackedAlphaVideo : "video";
+              return <Preview key={clip.id} {...props} poster={clip.posterUrl}
                 preload={playing || clip.origin === "local_file" || sourceTime(clip, previewTime) > 0.001 ? "auto" : "none"}
-                muted playsInline onLoadedData={(event) => { if (!clip.posterUrl) capturePoster(event.currentTarget, clip.url); }}
+                muted playsInline onLoadedData={(event) => {
+                  if (!clip.posterUrl && !clip.packedAlpha) capturePoster(event.currentTarget, clip.url);
+                }}
                 className="absolute object-contain" style={layer} />;
             })}
           </div>

@@ -18,6 +18,7 @@ export type TimelineSource = {
   origin: "livetalk_action" | "opentalking_export" | "local_file" | "narration";
   audioMetadata?: NarrationSourceMetadata;
   posterUrl?: string;
+  packedAlpha?: boolean;
   sourceDuration?: number | null;
 };
 export type TimelineClip = TimelineSource & {

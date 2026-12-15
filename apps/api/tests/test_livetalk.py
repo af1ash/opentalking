@@ -263,7 +263,7 @@ def test_avatar_catalog_actions_and_media_use_the_same_livetalk_ids(monkeypatch,
         if endpoint == "framesequence/retrieve":
             assert dict(req.url.params) == {"avatar_id": AVATAR_ID, "isstatic": "false"}
             return httpx.Response(200, json={"status": "success", "data": {"videos": [
-                {"id": action_id, "name": "挥手", "avatar_id": AVATAR_ID, "duration": 3.5},
+                {"id": action_id, "name": "挥手", "avatar_id": AVATAR_ID, "duration": 3.5, "packed_alpha": True},
                 {"id": VOICE_ID, "name": "其他角色的动作", "avatar_id": VIDEO_ID},
             ]}})
         if endpoint == "avatar/stream":
@@ -273,7 +273,7 @@ def test_avatar_catalog_actions_and_media_use_the_same_livetalk_ids(monkeypatch,
             expected = {"avatar_id": AVATAR_ID} if endpoint == "avatar/poster" else {"framesequence_id": action_id}
             assert dict(req.url.params) == expected
             return httpx.Response(200, content=b"poster", headers={
-                "Content-Type": "image/png" if endpoint == "avatar/poster" else "image/jpeg",
+                "Content-Type": "image/png",
                 "Cache-Control": "private, max-age=300",
             })
         assert endpoint == "framesequence/stream"
@@ -290,10 +290,11 @@ def test_avatar_catalog_actions_and_media_use_the_same_livetalk_ids(monkeypatch,
 
         action, = api.get(f"{ROUTE}/avatars/{avatar['id']}/actions").json()["items"]
         assert (action["id"], action["kind"], action["duration"]) == (action_id, "video", 3.5)
-        for item, content_type in ((avatar, "image/png"), (action, "image/jpeg")):
+        assert action["packed_alpha"] is True
+        for item in (avatar, action):
             poster = api.get(item["poster_url"])
             assert poster.content == b"poster"
-            assert poster.headers["content-type"] == content_type
+            assert poster.headers["content-type"] == "image/png"
             assert poster.headers["cache-control"] == "private, max-age=300"
         assert seen == ["avatar/retrieve", "framesequence/retrieve", "avatar/poster", "framesequence/poster"]
 

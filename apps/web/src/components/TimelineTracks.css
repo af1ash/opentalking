@@ -368,8 +368,22 @@ body:has(.timeline-app-shell) {
 .timeline-action-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .timeline-action-card { min-width: 0; }
 .timeline-action-media { position: relative; overflow: hidden; aspect-ratio: 16 / 9; border-radius: 6px; background: #e2e8f0; }
-.timeline-action-media video, .timeline-action-cover { display: block; width: 100%; height: 100%; }
-.timeline-action-media video { object-fit: contain; }
+.timeline-action-media > video, .timeline-action-cover { display: block; width: 100%; height: 100%; }
+.timeline-action-media > video { object-fit: contain; }
+.timeline-alpha-source { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.timeline-alpha-surface { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.timeline-alpha-controls {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  color: white;
+  background: rgb(15 23 42 / 75%);
+  font-size: .72rem;
+}
+.timeline-alpha-controls input { min-width: 0; flex: 1; }
 .timeline-action-cover { position: relative; cursor: pointer; }
 .timeline-action-play {
   position: absolute;

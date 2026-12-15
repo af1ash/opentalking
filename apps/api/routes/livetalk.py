@@ -205,6 +205,7 @@ async def list_actions(avatar_id: UUID, request: Request):
     return {"items": [
         {
             "id": action["id"], "name": action["name"], "kind": "video", "duration": action.get("duration"),
+            "packed_alpha": action.get("packed_alpha"),
             "url": f"{ROUTE}/actions/{action['id']}/media",
             "poster_url": f"{ROUTE}/actions/{action['id']}/poster",
         }

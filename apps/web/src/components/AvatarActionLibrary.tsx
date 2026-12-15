@@ -3,6 +3,7 @@ import { getLiveTalkActions, type LiveTalkAction } from "../lib/livetalk";
 import { formatTimelineTime } from "./TimelineTracks";
 import { FRAME, type TimelineSource } from "../lib/timelineEditing";
 import { MediaPoster } from "./MediaPoster";
+import { PackedAlphaVideo } from "./PackedAlphaVideo";
 
 type Props = {
   avatarId: string;
@@ -53,10 +54,12 @@ export function AvatarActionLibrary({ avatarId, avatarName, onAdd, onImport }: P
       {actions.map(source => {
         const duration = source.sourceDuration ?? durations[source.id];
         const playing = playingId === source.id;
+        const Preview = source.packedAlpha ? PackedAlphaVideo : "video";
         return <article key={source.id} className="timeline-action-card">
           <div className="timeline-action-media">
             {playing
-              ? <video src={source.url} poster={source.posterUrl} controls autoPlay muted playsInline aria-label={source.name}
+              ? <Preview src={source.url} poster={source.posterUrl} controls autoPlay muted playsInline aria-label={source.name}
+                  className={source.packedAlpha ? "absolute inset-0" : undefined}
                   onEnded={() => setPlayingId(null)}
                   onError={() => {
                     setPlayingId(null);

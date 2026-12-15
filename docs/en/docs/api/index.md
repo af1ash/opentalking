@@ -42,7 +42,7 @@ Identifier formats:
 
 ## Offline video timeline
 
-Avatar and action catalogs include `poster_url`. LiveTalk's `avatar/retrieve` identifies the avatar image with `image_file`. Its `GET /digital-human/api/avatar/poster` endpoint resizes the image and returns PNG when it has transparency. LiveTalk's `framesequence/retrieve` lists action videos with `duration` in seconds, and `GET /digital-human/api/framesequence/poster` extracts a JPEG frame from the video.
+Avatar and action catalogs include `poster_url`. LiveTalk's `avatar/retrieve` identifies the avatar image with `image_file`. Its `GET /digital-human/api/avatar/poster` endpoint resizes the image and returns PNG when it has transparency. The action catalog provides `duration` in seconds. When `packed_alpha` is `true`, the preview video stores RGB in the left half and the grayscale alpha mask in the right half. `GET /digital-human/api/framesequence/poster` returns a transparent PNG for packed-alpha previews and JPEG for ordinary action videos.
 
 `POST /offline-video/livetalk/video` accepts a multipart form with the WAV file as `audio_file`, the timeline JSON string as `timeline`, and an optional motion-script array string as `vscript`. OpenTalking forwards the two text fields separately to LiveTalk's `POST /digital-human/api/video/create`. LiveTalk stores both fields and uses `vscript` to sequence motions.
 
