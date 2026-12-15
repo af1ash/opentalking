@@ -14,10 +14,10 @@ test("applies the mask in the right half to the matching RGB pixels in each row"
   ]);
 });
 
-test("restores foreground RGB before applying the mask on premultiplied footage", () => {
+test("copies the mask sample without changing RGB at partial opacity", () => {
   const pixels = new Uint8ClampedArray([
-    80, 50, 20, 255, 180, 120, 60, 255, 128, 128, 128, 255, 255, 255, 255, 255,
+    80, 50, 20, 255, 180, 120, 60, 255, 128, 127, 126, 255, 255, 255, 255, 255,
   ]);
-  applyPackedAlpha(pixels, 2, 1, true);
-  assert.deepEqual(Array.from(pixels.subarray(0, 8)), [159, 100, 40, 128, 180, 120, 60, 255]);
+  applyPackedAlpha(pixels, 2, 1);
+  assert.deepEqual(Array.from(pixels.subarray(0, 8)), [80, 50, 20, 128, 180, 120, 60, 255]);
 });

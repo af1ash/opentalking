@@ -37,9 +37,6 @@ export const PackedAlphaVideo = forwardRef<HTMLVideoElement, Props>(function Pac
     let frameId: number | undefined;
     let hasFrame = false;
     let failed = false;
-    let alphaResolved = !poster;
-    let premultiplied = false;
-    const controller = new AbortController();
     const useVideoFrames = typeof video.requestVideoFrameCallback === "function";
 
     function cancelFrame() {
@@ -50,7 +47,7 @@ export const PackedAlphaVideo = forwardRef<HTMLVideoElement, Props>(function Pac
     }
 
     function draw() {
-      if (failed || !alphaResolved || !video || !canvas || !input || !output || video.readyState < 2) return;
+      if (failed || !video || !canvas || !input || !output || video.readyState < 2) return;
       const sourceWidth = video.videoWidth / 2;
       const sourceHeight = video.videoHeight;
       if (!sourceWidth || !sourceHeight || !canvas.clientWidth || !canvas.clientHeight) return;
@@ -68,7 +65,7 @@ export const PackedAlphaVideo = forwardRef<HTMLVideoElement, Props>(function Pac
         input.drawImage(video, 0, 0, sourceWidth, sourceHeight, 0, 0, width, height);
         input.drawImage(video, sourceWidth, 0, sourceWidth, sourceHeight, width, 0, width, height);
         const image = input.getImageData(0, 0, width * 2, height);
-        applyPackedAlpha(image.data, width, height, premultiplied);
+        applyPackedAlpha(image.data, width, height);
         output.putImageData(image, 0, 0, 0, 0, width, height);
         if (!hasFrame) {
           hasFrame = true;
@@ -98,22 +95,9 @@ export const PackedAlphaVideo = forwardRef<HTMLVideoElement, Props>(function Pac
     video.addEventListener("ended", cancelFrame);
     const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(draw);
     observer?.observe(canvas);
-    if (poster) {
-      void fetch(poster, { signal: controller.signal }).then(async (response) => {
-        const mode = response.headers.get("X-Preview-Alpha-Mode");
-        await response.arrayBuffer();
-        return response.ok && mode === "premultiplied";
-      }).catch(() => false).then((mode) => {
-        if (controller.signal.aborted) return;
-        premultiplied = mode;
-        alphaResolved = true;
-        draw();
-      });
-    }
     draw();
     scheduleFrame();
     return () => {
-      controller.abort();
       cancelFrame();
       observer?.disconnect();
       video.removeEventListener("loadeddata", draw);
@@ -122,7 +106,7 @@ export const PackedAlphaVideo = forwardRef<HTMLVideoElement, Props>(function Pac
       video.removeEventListener("pause", cancelFrame);
       video.removeEventListener("ended", cancelFrame);
     };
-  }, [src, poster]);
+  }, [src]);
 
   return <div className={className} style={style} aria-label={label}>
     <video crossOrigin="anonymous" {...videoProps} src={src} ref={attachVideo} aria-hidden="true" tabIndex={-1} className="timeline-alpha-source"

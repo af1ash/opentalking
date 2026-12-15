@@ -43,7 +43,7 @@ multipart 上传（`multipart/form-data`）。
 
 形象和动作列表提供 `poster_url`。LiveTalk 的 `avatar/retrieve` 通过 `image_file` 标明形象图片，`GET /digital-human/api/avatar/poster` 从原图生成封面，有透明通道时返回 PNG。动作列表提供以秒为单位的 `duration`。`packed_alpha` 为 `true` 时，预览视频左半是 RGB，右半是灰度 alpha，`GET /digital-human/api/framesequence/poster` 返回合成后的透明 PNG。普通动作视频的封面为 JPEG。
 
-透明动作封面的 `X-Preview-Alpha-Mode` 响应头标识素材的颜色和透明度关系。识别到黑底预乘边缘时返回 `premultiplied`，浏览器合成预览前会还原边缘颜色。其余透明动作素材返回 `straight`。
+透明动作封面的 `X-Preview-Alpha-Mode` 响应头为 `straight`。封面和浏览器播放预览均直接使用左侧 RGB 和右侧灰度 alpha。
 
 `POST /offline-video/livetalk/video` 接收 multipart 表单中的 WAV 文件 `audio_file`、时间线 JSON 字符串 `timeline` 和可选的动作脚本数组字符串 `vscript`。OpenTalking 将两个文本字段独立转发给 LiveTalk 的 `POST /digital-human/api/video/create`。LiveTalk 分别保存这两个字段，继续使用 `vscript` 编排动作。
 
