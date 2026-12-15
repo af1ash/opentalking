@@ -1,9 +1,16 @@
 export type ToastTone = "info" | "success" | "error";
 
+const TOAST_PLACEMENT_CLASSES = {
+  "top-right": "top-16",
+  "bottom-right": "bottom-4",
+} as const;
+export type ToastPlacement = keyof typeof TOAST_PLACEMENT_CLASSES;
+
 export type ToastMessage = {
   id: string;
   tone: ToastTone;
   message: string;
+  placement?: ToastPlacement;
 };
 
 const TONE_CLASSES: Record<ToastTone, string> = {
@@ -26,30 +33,33 @@ type ToastStackProps = {
 };
 
 export function ToastStack({ toasts, onDismiss, onPause, onResume }: ToastStackProps) {
-  if (toasts.length === 0) return null;
+  return (["top-right", "bottom-right"] as const).map((placement) => {
+    const messages = toasts.filter((toast) => (toast.placement ?? "top-right") === placement);
+    if (messages.length === 0) return null;
 
-  return (
-    <div className="fixed right-4 top-16 z-[70] flex w-[min(calc(100vw-2rem),24rem)] flex-col gap-2">
-      {toasts.map((toast) => (
-        <div
-          key={toast.id}
-          className={`flex items-start gap-2 rounded-lg border px-3 py-2.5 text-sm shadow-lg shadow-slate-200/70 ${TONE_CLASSES[toast.tone]}`}
-          role="status"
-          onMouseEnter={() => onPause(toast.id)}
-          onMouseLeave={() => onResume(toast.id)}
-        >
-          <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${DOT_CLASSES[toast.tone]}`} />
-          <p className="min-w-0 flex-1 whitespace-pre-line break-words leading-relaxed">{toast.message}</p>
-          <button
-            type="button"
-            onClick={() => onDismiss(toast.id)}
-            className="ml-1 rounded-md px-1.5 text-base leading-none opacity-60 transition hover:bg-white/70 hover:opacity-100"
-            aria-label="关闭提示"
+    return (
+      <div key={placement} className={`fixed right-4 z-[70] flex w-[min(calc(100vw-2rem),24rem)] flex-col gap-2 ${TOAST_PLACEMENT_CLASSES[placement]}`}>
+        {messages.map((toast) => (
+          <div
+            key={toast.id}
+            className={`flex items-start gap-2 rounded-lg border px-3 py-2.5 text-sm shadow-lg shadow-slate-200/70 ${TONE_CLASSES[toast.tone]}`}
+            role="status"
+            onMouseEnter={() => onPause(toast.id)}
+            onMouseLeave={() => onResume(toast.id)}
           >
-            x
-          </button>
-        </div>
-      ))}
-    </div>
-  );
+            <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${DOT_CLASSES[toast.tone]}`} />
+            <p className="min-w-0 flex-1 whitespace-pre-line break-words leading-relaxed">{toast.message}</p>
+            <button
+              type="button"
+              onClick={() => onDismiss(toast.id)}
+              className="ml-1 rounded-md px-1.5 text-base leading-none opacity-60 transition hover:bg-white/70 hover:opacity-100"
+              aria-label="关闭提示"
+            >
+              x
+            </button>
+          </div>
+        ))}
+      </div>
+    );
+  });
 }

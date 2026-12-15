@@ -14,7 +14,7 @@ import { RuntimeConfigWorkspace } from "./components/RuntimeConfigWorkspace";
 import { SceneStage } from "./components/SceneStage";
 import { StreamingWorkspace } from "./components/StreamingWorkspace";
 import { TopBar, type ConversationViewMode, type StudioWorkflow } from "./components/TopBar";
-import { ToastStack, type ToastMessage, type ToastTone } from "./components/ToastStack";
+import { ToastStack, type ToastMessage, type ToastPlacement, type ToastTone } from "./components/ToastStack";
 import { AssetLibraryWorkspace, type AssetLibraryTab } from "./components/AssetLibraryWorkspace";
 import { VideoCloneWorkspace } from "./components/VideoCloneWorkspace";
 import { playWithMutedFallback } from "./components/VideoBackground";
@@ -1119,9 +1119,9 @@ export default function App() {
     setToasts((prev) => prev.filter((toast) => toast.id !== id));
   }, []);
 
-  const notify = useCallback((message: string, tone: ToastTone = "info") => {
+  const notify = useCallback((message: string, tone: ToastTone = "info", placement?: ToastPlacement) => {
     const id = makeToastId();
-    setToasts((prev) => [...prev.slice(-2), { id, tone, message }]);
+    setToasts((prev) => [...prev.slice(-2), { id, tone, message, placement }]);
     if (tone !== "error") {
       const timer = window.setTimeout(() => {
         toastTimersRef.current.delete(id);
@@ -2992,7 +2992,10 @@ export default function App() {
             onAvatarUploaded={handleVideoCloneAvatarUploaded}
             onVoiceCloned={applyClonedVoice}
             onExportCreated={() => setAssetLibraryRefreshKey((value) => value + 1)}
-            onGoAssetLibrary={() => setWorkflow("assetLibrary")}
+            onGoAssetLibrary={() => {
+              if (workflow === "videoTimeline") setAssetLibraryTab("exports");
+              setWorkflow("assetLibrary");
+            }}
             onNotify={notify}
             ttsProvider={ttsProvider}
             onTtsProviderChange={setTtsProvider}

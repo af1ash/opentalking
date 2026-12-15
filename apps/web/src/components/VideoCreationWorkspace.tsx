@@ -3,6 +3,7 @@ import { AvatarActionLibrary } from "./AvatarActionLibrary";
 import { MediaPoster } from "./MediaPoster";
 import { VideoTimeline, type TimelineEditor } from "./VideoTimeline";
 import { TimelineAudioPanel } from "./TimelineAudioPanel";
+import type { ToastPlacement, ToastTone } from "./ToastStack";
 import { BailianVoiceClone } from "./BailianVoiceClone";
 import type { FasterLivePortraitConfig } from "./SettingsPanel";
 import {
@@ -81,7 +82,7 @@ type VideoCreationWorkspaceProps = {
   onVoiceCloned: (application: VoiceCloneApplication) => void | Promise<void>;
   onExportCreated?: (item: ExportVideoItem) => void;
   onGoAssetLibrary?: () => void;
-  onNotify?: (message: string, tone?: "info" | "success" | "error") => void;
+  onNotify?: (message: string, tone?: ToastTone, placement?: ToastPlacement) => void;
   ttsProvider: TtsProviderExtended;
   onTtsProviderChange: (provider: TtsProviderExtended) => void;
   qwenModel: string;
@@ -1208,7 +1209,7 @@ export function VideoCreationWorkspace({
       });
       setResult(item);
       onExportCreated?.(item);
-      onNotify?.(`视频已保存到资产库：${item.title}`, "success");
+      onNotify?.(`已保存到资料库：${item.title}`, "success", "bottom-right");
     } catch (error) {
       const detail = error instanceof Error ? error.message : "请检查视频服务状态。";
       onNotify?.(`视频生成失败：${detail}`, "error");
@@ -2060,7 +2061,7 @@ export function VideoCreationWorkspace({
     const featuredAvatars = liveTalkAvatars.slice(0, 3);
     if (liveTalkAvatar && !featuredAvatars.includes(liveTalkAvatar)) featuredAvatars[2] = liveTalkAvatar;
     const currentAvatars = avatarPickerOpen ? liveTalkAvatars : featuredAvatars;
-    const renderedVideo = result && result.avatar_id === liveTalkAvatar?.id ? {
+    const renderedVideo = !generating && result && result.avatar_id === liveTalkAvatar?.id ? {
       id: result.id, name: result.title, kind: "video" as const, origin: "opentalking_export" as const,
       url: buildApiDownloadUrl(result.download_url),
     } : undefined;
@@ -2073,10 +2074,19 @@ export function VideoCreationWorkspace({
         avatarLayer={videoAvatarPreviewLayer}
         generationAction={<>
           {generationModel}
-          <button type="button" className="timeline-primary" disabled={generating || !liveTalkAvatar}
-            onClick={() => void handleTimelineGenerate()}>
-            {generating ? "生成中…" : "生成与保存"}
-          </button>
+          <div className="timeline-generation-actions">
+            <button type="button" className="timeline-primary" disabled={generating || !liveTalkAvatar}
+              onClick={() => void handleTimelineGenerate()}>
+              {generating ? "生成中…" : "生成与保存"}
+            </button>
+            <button type="button" className="timeline-button" disabled={!renderedVideo}
+              onClick={() => { if (renderedVideo) timeline.current?.add(renderedVideo); }}>加入时间线</button>
+            {renderedVideo
+              ? <a className="timeline-button" download href={renderedVideo.url}>下载</a>
+              : <button type="button" className="timeline-button" disabled>下载</button>}
+            <button type="button" className="timeline-button" disabled={!renderedVideo || !onGoAssetLibrary}
+              onClick={onGoAssetLibrary}>资料库</button>
+          </div>
         </>}
         previewControls={<>
           {outputResolutionSelect}
@@ -2133,14 +2143,6 @@ export function VideoCreationWorkspace({
               {compositionControls}
             </div>
             {generationStatus}
-            {renderedVideo && <div className="timeline-rendered-asset">
-              <div className="min-w-0"><p className="text-xs text-emerald-700">已保存到资产库</p><p className="truncate text-sm font-semibold">{renderedVideo.name}</p></div>
-              <div className="flex shrink-0 flex-wrap gap-1">
-                <button type="button" className="timeline-button" onClick={() => timeline.current?.add(renderedVideo)}>加入时间线</button>
-                <a className="timeline-button" download href={renderedVideo.url}>下载</a>
-                <button type="button" className="timeline-button" onClick={onGoAssetLibrary}>资产库</button>
-              </div>
-            </div>}
           </div>
         </section>}
       />
