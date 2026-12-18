@@ -265,6 +265,22 @@ opentalking-unified
 Files under `configs/synthesis/` override the `models.<name>` subtree without
 duplicating the complete default configuration.
 
+## Local SQLite admin
+
+OpenTalking's `/admin/` shows avatars, frame sequences, and voices from the local SQLite catalog, with search and filters. It uses a read-only connection and is available in both unified and standalone API modes.
+
+From the OpenTalking repository root, run `uv pip install -e .` to install dependencies into the existing virtual environment, then set the following variables in `.env`.
+
+```dotenv
+OPENTALKING_LIVETALK_SQLITE_PATH=./data/db.sqlite3
+OPENTALKING_LIVETALK_ADMIN_PASSWORD=<admin-password>
+OPENTALKING_LIVETALK_ADMIN_SECRET_KEY=<random-session-signing-key>
+```
+
+The database path defaults to `./data/db.sqlite3` and must point to an existing catalog. After setting both secrets, restart the OpenTalking backend, open [http://127.0.0.1:8000/admin/](http://127.0.0.1:8000/admin/), and sign in as `admin`. Use the configured API port if it differs from the default.
+
+Generate the signing key with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Set `OPENTALKING_LIVETALK_ADMIN_SECURE_COOKIE=true` when serving the admin over HTTPS.
+
 ## Precedence summary
 
 The effective configuration is resolved with the following precedence, from highest to

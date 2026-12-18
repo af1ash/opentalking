@@ -420,6 +420,9 @@ class Settings(BaseSettings):
     streaming_snapshot_ttl_sec: int = 3600
     exports_dir: str = "./data/exports"
     livetalk_sqlite_path: str = "./data/db.sqlite3"
+    livetalk_admin_password: SecretStr = SecretStr("")
+    livetalk_admin_secret_key: SecretStr = SecretStr("")
+    livetalk_admin_secure_cookie: bool = False
     livetalk_media_root: str = ""
     livetalk_base_url: str = "http://127.0.0.1:18000"
     livetalk_api_token: SecretStr = SecretStr("")

@@ -252,6 +252,22 @@ opentalking-unified
 
 `configs/synthesis/` 下的文件仅覆盖 `models.<name>` 子树，无需重复完整默认配置。
 
+## 本地 SQLite 管理后台
+
+OpenTalking 的 `/admin/` 可以查看、搜索和筛选本地 SQLite 中的形象、动作素材和音色。后台使用只读连接，支持 unified 模式和独立 API 模式。
+
+在 OpenTalking 仓库根目录运行 `uv pip install -e .`，将依赖安装到现有的虚拟环境，然后在 `.env` 中配置以下变量。
+
+```dotenv
+OPENTALKING_LIVETALK_SQLITE_PATH=./data/db.sqlite3
+OPENTALKING_LIVETALK_ADMIN_PASSWORD=<管理员密码>
+OPENTALKING_LIVETALK_ADMIN_SECRET_KEY=<随机会话签名密钥>
+```
+
+数据库路径默认是 `./data/db.sqlite3`，应指向已有的素材库。密码和签名密钥均填好后，重启 OpenTalking 后端，打开 [http://127.0.0.1:8000/admin/](http://127.0.0.1:8000/admin/)，用户名为 `admin`。后端使用自定义端口时，访问对应端口。
+
+用 `python -c "import secrets; print(secrets.token_urlsafe(32))"` 生成签名密钥。通过 HTTPS 部署后台时，设置 `OPENTALKING_LIVETALK_ADMIN_SECURE_COOKIE=true`。
+
 ## 优先级总结
 
 最终生效配置按以下顺序解析，由高到低：

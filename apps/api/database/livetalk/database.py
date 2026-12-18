@@ -4,6 +4,7 @@ from pathlib import Path
 from sqlite3 import Connection
 
 from sqlalchemy import URL, Engine, create_engine, event
+from sqlalchemy.pool import NullPool
 
 
 def create_livetalk_engine(path: str | Path, *, read_only: bool = False) -> Engine:
@@ -19,7 +20,8 @@ def create_livetalk_engine(path: str | Path, *, read_only: bool = False) -> Engi
         database=database.as_uri(),
         query={"uri": "true", "mode": "ro" if read_only else "rw"},
     )
-    engine = create_engine(url)
+    # Open a fresh connection for read-only snapshots that may be replaced on disk.
+    engine = create_engine(url, poolclass=NullPool if read_only else None)
 
     @event.listens_for(engine, "connect")
     def enable_foreign_keys(connection: Connection, _connection_record: object) -> None:

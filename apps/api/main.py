@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from apps.api.core.config import get_settings
+from apps.api.database.livetalk.admin import mount_livetalk_admin
 from apps.api.routes import agent, avatars, events, exports, health, hls_proxy, livetalk, memory, models, outputs, personas, rtmps_jobs, runtime_config, scene_assets, sessions, tts_preview, video_clone, video_creation, voices
 from opentalking.voice.store import init_voice_store
 from opentalking.video_creation_jobs import VideoCreationJobManager
@@ -71,6 +72,7 @@ def create_app() -> FastAPI:
     app.include_router(rtmps_jobs.router)
     app.include_router(hls_proxy.router)
     app.include_router(voices.router)
+    mount_livetalk_admin(app, settings)
     return app
 
 
