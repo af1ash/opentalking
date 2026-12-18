@@ -1,8 +1,32 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ExportVideoItem } from "../src/lib/api";
+import { createLiveTalkVideo } from "../src/lib/livetalk";
 import { archiveProjectTimeline, restoreProjectTimeline, type OfflineVideoProject } from "../src/lib/offlineVideoProject";
 import type { TimelineClip } from "../src/lib/timelineEditing";
+
+test("submits the selected output format to the LiveTalk video endpoint", async (t) => {
+  const project: OfflineVideoProject = {
+    version: 1, title: "Sample", avatar: { id: "avatar", name: "Avatar", width: null, height: null },
+    voiceId: "voice", model: "musetalk", output: { aspectRatio: "16:9", resolution: 1080, format: "mov" },
+    composition: { backgroundId: null, backgroundColor: null, avatarAdjust: { x: 0, y: 0, scale: 1 }, anchor: "center", fit: "contain", baseScale: 1 },
+    blocks: [], timeline: { clips: [], imports: [], track: 0, locked: [] },
+  };
+  const fetch = t.mock.method(globalThis, "fetch", async (url: string, options?: RequestInit) => {
+    assert.match(url, /\/offline-video\/livetalk\/video$/);
+    assert.ok(options?.body instanceof FormData);
+    assert.equal(options.body.get("vformat"), "mov");
+    return Response.json({ id: "export" });
+  });
+
+  await createLiveTalkVideo({
+    avatarId: project.avatar.id, avatarName: project.avatar.name, title: project.title,
+    model: project.model, videoFormat: "mov", audioFile: new File(["wav"], "audio.wav"),
+    message: "Sample", voiceId: project.voiceId, timeline: "{}", project, projectMedia: [],
+  });
+
+  assert.equal(fetch.mock.callCount(), 1);
+});
 
 test("restores edited clips and their original media without persisting browser blob URLs", async () => {
   const url = URL.createObjectURL(new Blob(["audio"], { type: "audio/wav" }));

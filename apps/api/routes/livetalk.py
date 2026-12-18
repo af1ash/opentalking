@@ -27,6 +27,11 @@ logger = logging.getLogger(__name__)
 ROUTE = "/offline-video/livetalk"
 router = APIRouter(prefix=ROUTE, tags=["offline-video"])
 VIDEO_MODELS = {"musetalk", "latentsync"}
+VIDEO_FORMAT_MIME_TYPES = {
+    "mov": "video/quicktime",
+    "mkv": "video/x-matroska",
+    "mp4": "video/mp4",
+}
 TIMELINE_FPS_OPTIONS = {24, 30, 50}
 DEFAULT_TIMELINE_FPS = 24
 AUDIO_ID_HEADER = "X-LiveTalk-Audio-Id"
@@ -366,6 +371,7 @@ async def generate_video(
     avatar_name: str = Form(""),
     title: str = Form(""),
     model: str = Form("musetalk"),
+    vformat: Literal["mov", "mkv", "mp4"] = Form("mp4"),
     vscript: str = Form(""),
     timeline: str = Form(""),
     message: str = Form(""),
@@ -401,6 +407,7 @@ async def generate_video(
             snapshot["title"] = title
             snapshot["model"] = model
             snapshot["voiceId"] = voice
+            snapshot["output"]["format"] = vformat
             if fps is not None:
                 snapshot["output"]["fps"] = fps
         filename = audio_file.filename or "audio.wav"
@@ -409,7 +416,7 @@ async def generate_video(
         }, files={"audio_file": (filename, audio_file.file, audio_file.content_type)}))
         audio_id = _media_id(uploaded, "audio_file")
         video_request = {
-            "avatar_id": live_avatar_id, "audio_id": audio_id, "model_name": model, "vformat": "mp4",
+            "avatar_id": live_avatar_id, "audio_id": audio_id, "model_name": model, "vformat": vformat,
         }
         if vscript:
             video_request["vscript"] = vscript
@@ -420,14 +427,15 @@ async def generate_video(
         video_id = _media_id(video, "video_file")
 
         with TemporaryDirectory(prefix="opentalking-livetalk-") as directory:
-            path = Path(directory) / "video.mp4"
+            path = Path(directory) / f"video.{vformat}"
             async with client.stream("GET", "video/stream", params={"video_id": video_id}) as upstream:
                 async with await anyio.open_file(path, "wb") as output:
                     async for chunk in _media_chunks(upstream, settings.export_max_bytes):
                         await output.write(chunk)
             duration = video.get("duration")
             item = await run_in_threadpool(
-                create_video_export_from_file, settings.exports_dir, source=path, mime_type="video/mp4",
+                create_video_export_from_file, settings.exports_dir, source=path,
+                mime_type=VIDEO_FORMAT_MIME_TYPES[vformat],
                 kind="video_creation", title=title, duration_sec=duration if isinstance(duration, (int, float)) else None,
                 session_id=None, avatar_id=live_avatar_id if snapshot is not None else avatar_id,
                 model=model, max_bytes=settings.export_max_bytes, project=snapshot, project_media=media_files,

@@ -52,6 +52,8 @@ Transparent action posters send `X-Preview-Alpha-Mode: straight`. Both the poste
 
 `POST /offline-video/livetalk/video` accepts a multipart form with the WAV file as `audio_file`, the timeline JSON string as `timeline`, and an optional motion-script array string as `vscript`. OpenTalking forwards the two text fields separately to LiveTalk's `POST /digital-human/api/video/create`. LiveTalk stores both fields and uses `vscript` to sequence motions.
 
+The `vformat` form field accepts `mov`, `mkv`, or `mp4`, with `mp4` as the default. OpenTalking forwards `vformat` to LiveTalk and uses the selected format for saved exports and downloads.
+
 The timeline object contains `version: 1`, `time_unit: "seconds"`, the frame rate `fps`, the total `duration`, and the ordered `clips` array. The supported rates are 24, 30, and 50 fps, with 24 fps as the default. LiveTalk uses this value when exporting the video.
 The top-level `resolution` stores the selected output's pixel `width` and `height`, and `aspect_ratio` stores the selected aspect ratio, such as `"9:16"`.
 

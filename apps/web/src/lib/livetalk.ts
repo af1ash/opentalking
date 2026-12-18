@@ -14,6 +14,8 @@ type LiveTalkActionItem = Pick<TimelineSource, "id" | "name" | "kind" | "url"> &
 };
 export type LiveTalkModel = "musetalk" | "latentsync";
 export const LIVETALK_VIDEO_MODELS: LiveTalkModel[] = ["musetalk", "latentsync"];
+export const LIVETALK_VIDEO_FORMATS = ["mov", "mkv", "mp4"] as const;
+export type LiveTalkVideoFormat = (typeof LIVETALK_VIDEO_FORMATS)[number];
 
 export async function getLiveTalkAvatars(signal: AbortSignal): Promise<LiveTalkAvatar[]> {
   const { items } = await apiGet<{ items: LiveTalkAvatar[] }>(`${route}/avatars`, { signal });
@@ -62,6 +64,7 @@ export function createLiveTalkVideo(input: {
   avatarName: string | null;
   title: string;
   model: LiveTalkModel;
+  videoFormat: LiveTalkVideoFormat;
   audioFile: File;
   message: string;
   voiceId: string;
@@ -73,6 +76,7 @@ export function createLiveTalkVideo(input: {
   form.set("avatar_id", input.avatarId);
   form.set("avatar_name", input.avatarName ?? "");
   form.set("model", input.model);
+  form.set("vformat", input.videoFormat);
   form.set("title", input.title);
   form.set("audio_file", input.audioFile);
   form.set("message", input.message);
