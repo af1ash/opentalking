@@ -562,7 +562,7 @@ export function VideoCreationWorkspace({
   const [liveTalkVoices, setLiveTalkVoices] = useState<LiveTalkVoice[]>([]);
   const [liveTalkVoiceId, setLiveTalkVoiceId] = useState(savedProject?.voiceId ?? "");
   const [liveTalkVoiceError, setLiveTalkVoiceError] = useState("");
-  const [liveTalkModel, setLiveTalkModel] = useState<LiveTalkModel>(savedProject?.model ?? "musetalk");
+  const [liveTalkModel, setLiveTalkModel] = useState<LiveTalkModel>(savedProject?.model ?? "latentsync");
   const [liveTalkVideoFormat, setLiveTalkVideoFormat] = useState<LiveTalkVideoFormat>(
     () => LIVETALK_VIDEO_FORMATS.find((format) => format === savedProject?.output.format) ?? "mp4",
   );
@@ -572,8 +572,12 @@ export function VideoCreationWorkspace({
   const [restoredComposition, setRestoredComposition] = useState(savedProject?.composition);
   const [videoBackgroundId, setVideoBackgroundId] = useState<string | null>(savedProject?.composition.backgroundId ?? null);
   const [videoAvatarAdjust, setVideoAvatarAdjust] = useState(savedProject?.composition.avatarAdjust ?? { x: 0, y: 0, scale: 1 });
-  const [videoOutputAspect, setVideoOutputAspect] = useState<VideoCreationOutputAspect>(savedProject?.output.aspectRatio ?? "16:9");
-  const [videoOutputResolution, setVideoOutputResolution] = useState<VideoCreationOutputResolution>(savedProject?.output.resolution ?? 1080);
+  const [videoOutputAspect, setVideoOutputAspect] = useState<VideoCreationOutputAspect>(
+    savedProject?.output.aspectRatio ?? (timelineMode ? "9:16" : "16:9"),
+  );
+  const [videoOutputResolution, setVideoOutputResolution] = useState<VideoCreationOutputResolution>(
+    savedProject?.output.resolution ?? (timelineMode ? 1440 : 1080),
+  );
   const [timelineFps, setTimelineFps] = useState<TimelineFps>(savedProject?.output.fps ?? DEFAULT_TIMELINE_FPS);
   const [pendingSourceAssetFile, setPendingSourceAssetFile] = useState<File | null>(null);
   const sourceUploadRef = useRef<HTMLInputElement>(null);
