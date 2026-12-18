@@ -4,7 +4,9 @@ Video Creation generates a downloadable narrated digital-human video. It differs
 
 ## Timeline editing
 
-Offline Video Production uses LiveTalk for narration voices, speech generation, and lip-sync video. The OpenTalking API defaults to `http://127.0.0.1:18000`. Set `OPENTALKING_LIVETALK_BASE_URL` for a different address and set `OPENTALKING_LIVETALK_API_TOKEN` on the API server when LiveTalk requires authentication. The workspace uses LiveTalk avatar IDs. For older clients that send OpenTalking IDs, set `OPENTALKING_LIVETALK_AVATAR_IDS` when the avatar names differ.
+Offline Video Production reads avatars, actions, timbres, and emotion references from `./data/db.sqlite3` on the OpenTalking server. Copy the LiveTalk SQLite file and its referenced media directories to `data/`, preserving their relative paths. Set `OPENTALKING_LIVETALK_SQLITE_PATH` to choose another database location. Posters, previews, and samples are served from local media, with paths resolved relative to the database directory by default. Set `OPENTALKING_LIVETALK_MEDIA_ROOT` to choose a different media root. The catalogs use LiveTalk asset IDs.
+
+Speech and lip-sync video generation use LiveTalk. The OpenTalking API defaults to `http://127.0.0.1:18000`. Set `OPENTALKING_LIVETALK_BASE_URL` for a different address and set `OPENTALKING_LIVETALK_API_TOKEN` on the API server when LiveTalk requires authentication. For older clients that send OpenTalking IDs, set `OPENTALKING_LIVETALK_AVATAR_IDS` when the avatar names differ.
 
 LiveTalk generates lip-sync video with MuseTalk or LatentSync and saves the result in the OpenTalking asset library. Rendering from an uploaded file requires `POST /digital-human/api/audio/upload` on the LiveTalk server. Reference generation, QuickTalk two-speaker dialogue, and RTMPS publishing continue to use their OpenTalking APIs. The voice play button reads the existing sample from LiveTalk’s `GET /digital-human/api/voice/stream` endpoint. Text-card preview and generation use the speech synthesis endpoint.
 

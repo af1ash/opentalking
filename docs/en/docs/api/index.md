@@ -42,7 +42,11 @@ Identifier formats:
 
 ## Offline video timeline
 
-Avatar and action catalogs include `poster_url`. LiveTalk's `avatar/retrieve` identifies the avatar image with `image_file`. Its `GET /digital-human/api/avatar/poster` endpoint resizes the image and returns PNG when it has transparency. The action catalog provides `duration` in seconds. When `packed_alpha` is `true`, the preview video stores RGB in the left half and the grayscale alpha mask in the right half. `GET /digital-human/api/framesequence/poster` returns a transparent PNG for packed-alpha previews and JPEG for ordinary action videos.
+`GET /offline-video/livetalk/avatars` reads active avatars from local SQLite and returns the newest first. Each entry in `items` includes `id`, `name`, `width`, `height`, `preview_url`, and `poster_url`. Both URLs are `null` for an avatar without a media path. The database defaults to `./data/db.sqlite3` and can be set with `OPENTALKING_LIVETALK_SQLITE_PATH`. The endpoint returns HTTP 503 if it cannot read the database.
+
+The action and voice catalogs also read local SQLite. Avatar previews, action videos, posters, and voice samples use the local files referenced by those records. Paths are relative to the database directory by default. Set `OPENTALKING_LIVETALK_MEDIA_ROOT` to choose a different media root. Unavailable files return HTTP 404. Previews, action videos, and voice samples support HTTP Range requests.
+
+Avatar posters are PNG when an image has transparency. The action catalog provides `poster_url` and `duration` in seconds. When `packed_alpha` is `true`, the preview video stores RGB in the left half and the grayscale alpha mask in the right half. Action posters are transparent PNG for packed-alpha previews and JPEG for ordinary action videos.
 
 Transparent action posters send `X-Preview-Alpha-Mode: straight`. Both the poster and video preview use the left-hand RGB and right-hand grayscale alpha directly.
 
@@ -57,7 +61,7 @@ The top-level `resolution` stores the selected output's pixel `width` and `heigh
 
 `POST /offline-video/livetalk/audio` returns WAV with the audio UUID and model in the `X-LiveTalk-Audio-Id` and `X-LiveTalk-TTS-Model` response headers.
 
-The audio request accepts `duration_factor` (0.5–2.0, default 1.0), `emo_alpha` (0–1.0, default 1.0), and an optional `emo_prompt_id`. `GET /offline-video/livetalk/voices?material_type=emotion` forwards LiveTalk's `voice/retrieve` and supplies reference IDs for `emo_prompt_id`. Generated narration records the synthesis settings in its timeline `source`.
+The audio request accepts `duration_factor` (0.5–2.0, default 1.0), `emo_alpha` (0–1.0, default 1.0), and an optional `emo_prompt_id`. `GET /offline-video/livetalk/voices?material_type=emotion` reads SQLite and supplies reference IDs for `emo_prompt_id`. Generated narration records the synthesis settings in its timeline `source`.
 
 Video generation currently uses the mixed WAV. The timeline JSON is stored with the job, and source media files are separate from the JSON.
 When uploading the mix, `message` contains the original narration text joined with newlines in clip start order. The `voice` field carries the LiveTalk voice UUID selected at generation time. Local audio without narration text contributes only to the mix.
@@ -102,8 +106,14 @@ When uploading the mix, `message` contains the original narration text joined wi
 | `DELETE` | `/voices/{entry_id}` | TTS and Voices |
 | `GET` | `/voice-uploads/{token}` | TTS and Voices |
 | `POST` | `/offline-video/livetalk/video` | Offline video timeline |
+| `GET` | `/offline-video/livetalk/avatars` | Offline video timeline |
+| `GET` | `/offline-video/livetalk/avatars/{avatar_id}/preview` | Offline video timeline |
 | `GET` | `/offline-video/livetalk/avatars/{avatar_id}/poster` | Offline video timeline |
+| `GET` | `/offline-video/livetalk/avatars/{avatar_id}/actions` | Offline video timeline |
+| `GET` | `/offline-video/livetalk/actions/{action_id}/media` | Offline video timeline |
 | `GET` | `/offline-video/livetalk/actions/{action_id}/poster` | Offline video timeline |
+| `GET` | `/offline-video/livetalk/voices` | Offline video timeline |
+| `GET` | `/offline-video/livetalk/voices/{voice_id}/sample` | Offline video timeline |
 
 ## Typical request sequence
 

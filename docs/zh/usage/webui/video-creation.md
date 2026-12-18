@@ -6,7 +6,9 @@
 
 ## 离线视频制作
 
-离线视频制作的口播音色、音频生成和口型视频生成使用 LiveTalk。OpenTalking 服务端默认连接 `http://127.0.0.1:18000`，可通过 `OPENTALKING_LIVETALK_BASE_URL` 指定地址。如 LiveTalk 开启接口鉴权，在服务端设置 `OPENTALKING_LIVETALK_API_TOKEN`。离线视频制作直接使用 LiveTalk 形象 ID。旧客户端提交 OpenTalking 形象 ID 时，可通过 `OPENTALKING_LIVETALK_AVATAR_IDS` 配置映射，或按唯一同名匹配。
+离线视频制作从 OpenTalking 服务端的 `./data/db.sqlite3` 读取形象、动作、音色和情绪参考。将 LiveTalk 的 SQLite 文件和它引用的媒体目录复制到 `data/`，保留原有相对路径。可用 `OPENTALKING_LIVETALK_SQLITE_PATH` 指定数据库位置。封面、预览和试听从本地媒体读取，默认以数据库所在目录为根，可用 `OPENTALKING_LIVETALK_MEDIA_ROOT` 指定。目录沿用 LiveTalk 的素材 ID。
+
+音频生成和口型视频生成使用 LiveTalk。OpenTalking 服务端默认连接 `http://127.0.0.1:18000`，可通过 `OPENTALKING_LIVETALK_BASE_URL` 指定地址。如 LiveTalk 开启接口鉴权，在服务端设置 `OPENTALKING_LIVETALK_API_TOKEN`。旧客户端提交 OpenTalking 形象 ID 时，可通过 `OPENTALKING_LIVETALK_AVATAR_IDS` 配置映射，或按唯一同名匹配。
 
 LiveTalk 口型视频支持 MuseTalk 和 LatentSync，并保存到 OpenTalking 资产库。以本地音频生成视频时，LiveTalk 服务需包含 `POST /digital-human/api/audio/upload`。参考视频、QuickTalk 双人对话和 RTMPS 发布沿用 OpenTalking 的对应接口。音色旁的播放按钮通过 LiveTalk 的 `GET /digital-human/api/voice/stream` 播放已有样本。文本卡片的试听和生成使用配音接口。
 

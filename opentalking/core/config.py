@@ -419,6 +419,8 @@ class Settings(BaseSettings):
     streaming_test_auth_bypass: bool = False
     streaming_snapshot_ttl_sec: int = 3600
     exports_dir: str = "./data/exports"
+    livetalk_sqlite_path: str = "./data/db.sqlite3"
+    livetalk_media_root: str = ""
     livetalk_base_url: str = "http://127.0.0.1:18000"
     livetalk_api_token: SecretStr = SecretStr("")
     livetalk_tts_model: str = "indextts2_5"

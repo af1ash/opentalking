@@ -1,15 +1,23 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
+from uuid import UUID
 
+import av
 import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from PIL import Image
 from pydantic import SecretStr
+from sqlalchemy import URL, create_engine
+from sqlalchemy.orm import Session
 
+from apps.api.database.livetalk.models import Avatar, Base, FrameSequence, Voice
 from apps.api.routes import exports, livetalk
 
 VOICE_ID = "00000000-0000-0000-0000-000000000001"
@@ -20,13 +28,15 @@ VIDEO_ID = "00000000-0000-0000-0000-000000000004"
 ROUTE = "/offline-video/livetalk"
 
 
-def _api(monkeypatch, tmp_path, handler):
+def _api(monkeypatch, tmp_path, handler, *, media_root=''):
     real_client = httpx.AsyncClient
     monkeypatch.setattr(livetalk.httpx, "AsyncClient", lambda **kwargs: real_client(
         **kwargs, transport=httpx.MockTransport(handler),
     ))
     app = FastAPI()
     app.state.settings = SimpleNamespace(
+        livetalk_sqlite_path=tmp_path / "db.sqlite3",
+        livetalk_media_root=media_root,
         livetalk_base_url="http://livetalk.test",
         livetalk_api_token=SecretStr("test-token"),
         livetalk_tts_model="indextts2_5",
@@ -40,6 +50,16 @@ def _api(monkeypatch, tmp_path, handler):
     return TestClient(app)
 
 
+def _seed_catalog(tmp_path, *records):
+    engine = create_engine(URL.create("sqlite+pysqlite", database=str(tmp_path / "db.sqlite3")))
+    try:
+        Base.metadata.create_all(engine)
+        with Session(engine) as session, session.begin():
+            session.add_all(records)
+    finally:
+        engine.dispose()
+
+
 @pytest.mark.parametrize(("speech_options", "forwarded_options"), [
     ({}, {"duration_factor": 1.0, "emo_alpha": 1.0}),
     (
@@ -51,21 +71,13 @@ def _api(monkeypatch, tmp_path, handler):
         {"duration_factor": 2.0, "emo_alpha": 0.75},
     ),
 ])
-def test_voice_list_and_audio_use_livetalk_contract(monkeypatch, tmp_path, speech_options, forwarded_options):
+def test_audio_generation_uses_livetalk_contract(monkeypatch, tmp_path, speech_options, forwarded_options):
     seen = []
 
     def upstream(req):
         assert req.headers["authorization"] == "Token test-token"
         route = req.url.path
         seen.append(route)
-        if route.endswith("/voice/retrieve"):
-            assert req.method == "GET"
-            if req.url.params["material_type"] == "emotion":
-                return httpx.Response(200, json={"status": "success", "data": {"voices": [
-                    {"id": EMOTION_ID, "name": "愉快", "wav_file": "/media/emotion.wav"},
-                ]}})
-            assert req.url.params["material_type"] == "timbre"
-            return httpx.Response(200, json={"status": "success", "data": {"voices": [{"id": VOICE_ID, "name": "主播"}]}})
         if route.endswith("/audio/create"):
             assert req.method == "POST"
             assert json.loads(req.content) == {
@@ -77,15 +89,12 @@ def test_voice_list_and_audio_use_livetalk_contract(monkeypatch, tmp_path, speec
         return httpx.Response(200, content=b"test-wav", headers={"content-type": "video/mp4"})
 
     with _api(monkeypatch, tmp_path, upstream) as api:
-        assert api.get(f"{ROUTE}/voices").json()["items"][0]["id"] == VOICE_ID
-        emotion, = api.get(f"{ROUTE}/voices", params={"material_type": "emotion"}).json()["items"]
-        assert emotion["id"] == EMOTION_ID and emotion["sample_url"] is None
         audio = api.post(f"{ROUTE}/audio", json={"text": " 测试 ", "voice_id": VOICE_ID, **speech_options})
         assert audio.headers["content-type"] == "audio/wav"
         assert audio.headers["X-LiveTalk-Audio-Id"] == AUDIO_ID
         assert audio.headers["X-LiveTalk-TTS-Model"] == "indextts2_5"
         assert audio.content == b"test-wav"
-    assert seen == [f"/digital-human/api/{path}" for path in ("voice/retrieve", "voice/retrieve", "audio/create", "audio/stream")]
+    assert seen == [f"/digital-human/api/{path}" for path in ("audio/create", "audio/stream")]
 
 
 @pytest.mark.parametrize("invalid_option", [
@@ -243,91 +252,170 @@ def test_livetalk_error_envelope_is_not_treated_as_success(monkeypatch, tmp_path
         assert "queue full" in response.json()["detail"]
 
 
-def test_voice_sample_reads_the_existing_file_without_synthesizing(monkeypatch, tmp_path):
-    seen = []
+def _unexpected_upstream(_request):
+    pytest.fail("Local asset requests should not contact LiveTalk")
 
-    def upstream(req):
-        seen.append((req.method, req.url.path))
-        if req.url.path.endswith("/voice/retrieve"):
-            return httpx.Response(200, json={"status": "success", "data": {"voices": [
-                {"id": VOICE_ID, "name": "有样本", "wav_file": "/media/voice.mp3"},
-                {"id": AUDIO_ID, "name": "无样本", "wav_file": None},
-            ]}})
-        assert req.url.path == "/digital-human/api/voice/stream"
-        assert req.url.params["voice_id"] == VOICE_ID
-        return httpx.Response(200, content=b"original-sample", headers={"content-type": "audio/mpeg"})
 
-    with _api(monkeypatch, tmp_path, upstream) as api:
-        voices = api.get(f"{ROUTE}/voices").json()["items"]
-        assert voices[1]["sample_url"] is None
-        sample = api.get(voices[0]["sample_url"])
+def test_voice_catalog_filters_timbres_and_emotions_and_serves_local_samples(monkeypatch, tmp_path):
+    media_root = tmp_path / "media"
+    media_root.mkdir()
+    (media_root / "voice.mp3").write_bytes(b"original-sample")
+    _seed_catalog(
+        tmp_path,
+        Voice(id=UUID(VOICE_ID), name="有样本", wav_file="voice.mp3"),
+        Voice(id=UUID(AUDIO_ID), name="无样本"),
+        Voice(id=UUID(EMOTION_ID), name="愉快", material_type="emotion", wav_file="voice.mp3"),
+        Voice(id=UUID(VIDEO_ID), name="已删除", status=0, wav_file="voice.mp3"),
+    )
+
+    with _api(monkeypatch, tmp_path, _unexpected_upstream, media_root=str(media_root)) as api:
+        timbres = {row["id"]: row for row in api.get(f"{ROUTE}/voices").json()["items"]}
+        assert timbres.keys() == {VOICE_ID, AUDIO_ID}
+        assert timbres[AUDIO_ID]["sample_url"] is None
+        emotion, = api.get(f"{ROUTE}/voices", params={"material_type": "emotion"}).json()["items"]
+        assert emotion["id"] == EMOTION_ID and emotion["sample_url"] is None
+
+        sample = api.get(timbres[VOICE_ID]["sample_url"])
         assert sample.status_code == 200
         assert sample.headers["content-type"] == "audio/mpeg"
         assert sample.content == b"original-sample"
 
-    assert seen == [("GET", "/digital-human/api/voice/retrieve"), ("GET", "/digital-human/api/voice/stream")]
+        for unavailable_id in (AUDIO_ID, EMOTION_ID, VIDEO_ID):
+            assert api.get(f"{ROUTE}/voices/{unavailable_id}/sample").status_code == 404
 
 
-@pytest.mark.parametrize("avatar_file_field", ["image_file", "video_file"])
-def test_avatar_catalog_actions_and_media_use_the_same_livetalk_ids(monkeypatch, tmp_path, avatar_file_field):
-    action_id = "00000000-0000-0000-0000-000000000005"
-    seen = []
+def test_avatar_catalog_reads_active_sqlite_rows_newest_first(monkeypatch, tmp_path):
+    def upstream(_request):
+        pytest.fail("The local avatar catalog should not contact LiveTalk")
 
-    def upstream(req):
-        assert req.method == "GET"
-        assert req.headers["authorization"] == "Token test-token"
-        endpoint = req.url.path.removeprefix("/digital-human/api/")
-        seen.append(endpoint)
-        if endpoint == "avatar/retrieve":
-            return httpx.Response(200, json={"status": "success", "data": {"avatars": [
-                {"id": AVATAR_ID, "name": "主播", avatar_file_field: "/media/avatar.png", "width": 720, "height": 1280},
-            ]}})
-        if endpoint == "framesequence/retrieve":
-            assert dict(req.url.params) == {"avatar_id": AVATAR_ID, "isstatic": "false"}
-            return httpx.Response(200, json={"status": "success", "data": {"videos": [
-                {"id": action_id, "name": "挥手", "avatar_id": AVATAR_ID, "duration": 3.5, "packed_alpha": True},
-                {"id": VOICE_ID, "name": "其他角色的动作", "avatar_id": VIDEO_ID},
-            ]}})
-        if endpoint == "avatar/stream":
-            assert req.url.params["avatar_id"] == AVATAR_ID
-            return httpx.Response(200, content=b"portrait", headers={"Content-Type": "image/png"})
-        if endpoint in ("avatar/poster", "framesequence/poster"):
-            expected = {"avatar_id": AVATAR_ID} if endpoint == "avatar/poster" else {"framesequence_id": action_id}
-            assert dict(req.url.params) == expected
-            return httpx.Response(200, content=b"poster", headers={
-                "Content-Type": "image/png",
-                "Cache-Control": "private, max-age=300",
-                **({"X-Preview-Alpha-Mode": "straight"} if endpoint == "framesequence/poster" else {}),
-            })
-        assert endpoint == "framesequence/stream"
-        assert req.url.params["framesequence_id"] == action_id
-        assert req.headers["Range"] == "bytes=0-2"
-        return httpx.Response(206, content=b"act", headers={
-            "Content-Type": "video/mp4", "Content-Range": "bytes 0-2/15", "Accept-Ranges": "bytes",
-        })
+    _seed_catalog(
+        tmp_path,
+        Avatar(
+            id=UUID(AVATAR_ID),
+            name="主播",
+            width=720,
+            height=1280,
+            video_file="avatars/host.png",
+            created_time=datetime(2026, 12, 15, tzinfo=timezone.utc),
+        ),
+        Avatar(name="已删除", status=0, created_time=datetime(2026, 12, 17, tzinfo=timezone.utc)),
+        Avatar(id=UUID(VIDEO_ID), name="新形象", created_time=datetime(2026, 12, 16, tzinfo=timezone.utc)),
+    )
+    with _api(monkeypatch, tmp_path, upstream) as api:
+        response = api.get(f"{ROUTE}/avatars")
+    assert response.status_code == 200
+    assert response.json() == {
+        "items": [
+            {
+                "id": VIDEO_ID,
+                "name": "新形象",
+                "width": None,
+                "height": None,
+                "preview_url": None,
+                "poster_url": None,
+            },
+            {
+                "id": AVATAR_ID,
+                "name": "主播",
+                "width": 720,
+                "height": 1280,
+                "preview_url": f"{ROUTE}/avatars/{AVATAR_ID}/preview",
+                "poster_url": f"{ROUTE}/avatars/{AVATAR_ID}/poster",
+            },
+        ]
+    }
+
+
+def test_avatar_catalog_reports_missing_database_and_accepts_empty_catalog(monkeypatch, tmp_path):
+    def upstream(_request):
+        pytest.fail("The local avatar catalog should not contact LiveTalk")
 
     with _api(monkeypatch, tmp_path, upstream) as api:
-        avatar, = api.get(f"{ROUTE}/avatars").json()["items"]
-        assert avatar["id"] == AVATAR_ID
-        assert [avatar["width"], avatar["height"]] == [720, 1280]
+        missing = api.get(f"{ROUTE}/avatars")
+        assert missing.status_code == 503
+        assert "OPENTALKING_LIVETALK_SQLITE_PATH" in missing.json()["detail"]
+        assert not (tmp_path / "db.sqlite3").exists()
 
-        action, = api.get(f"{ROUTE}/avatars/{avatar['id']}/actions").json()["items"]
-        assert (action["id"], action["kind"], action["duration"]) == (action_id, "video", 3.5)
+        _seed_catalog(tmp_path)
+        empty = api.get(f"{ROUTE}/avatars")
+        assert empty.status_code == 200
+        assert empty.json() == {"items": []}
+
+
+def _write_mp4(path: Path, image: Image.Image) -> None:
+    with av.open(str(path), mode="w") as container:
+        stream = container.add_stream("mpeg4", rate=2)
+        stream.width, stream.height = image.size
+        stream.pix_fmt = "yuv420p"
+        for _ in range(2):
+            for packet in stream.encode(av.VideoFrame.from_image(image)):
+                container.mux(packet)
+        for packet in stream.encode():
+            container.mux(packet)
+
+
+def test_local_avatar_and_action_previews_preserve_range_and_alpha(monkeypatch, tmp_path):
+    action_id = "00000000-0000-0000-0000-000000000005"
+    avatar_file = tmp_path / "头像.png"
+    Image.new("RGBA", (24, 32), (200, 0, 0, 128)).save(avatar_file)
+    original = Image.new("RGB", (16, 16), (255, 0, 0))
+    _write_mp4(tmp_path / "original.mp4", original)
+    packed = Image.new("RGB", (32, 16), (128, 128, 128))
+    packed.paste(original, (0, 0))
+    preview_file = tmp_path / "preview.mp4"
+    _write_mp4(preview_file, packed)
+    _seed_catalog(
+        tmp_path,
+        Avatar(id=UUID(AVATAR_ID), name="主播", video_file=avatar_file.name),
+        Avatar(id=UUID(VIDEO_ID), name="其他角色"),
+        FrameSequence(
+            id=UUID(action_id), avatar_id=UUID(AVATAR_ID), name="挥手",
+            video_file="original.mp4", video_mp4=preview_file.name,
+        ),
+        FrameSequence(avatar_id=UUID(AVATAR_ID), name="静态", isstatic=True),
+        FrameSequence(avatar_id=UUID(AVATAR_ID), name="已删除", status=0),
+        FrameSequence(avatar_id=UUID(VIDEO_ID), name="其他角色的动作"),
+    )
+
+    with _api(monkeypatch, tmp_path, _unexpected_upstream) as api:
+        avatars = {row["id"]: row for row in api.get(f"{ROUTE}/avatars").json()["items"]}
+        avatar = avatars[AVATAR_ID]
+        assert api.get(avatar["preview_url"]).content == avatar_file.read_bytes()
+        avatar_poster = api.get(avatar["poster_url"])
+        assert avatar_poster.headers["content-type"] == "image/png"
+        with Image.open(BytesIO(avatar_poster.content)) as image:
+            assert image.getpixel((0, 0))[3] == 128
+
+        action, = api.get(f"{ROUTE}/avatars/{AVATAR_ID}/actions").json()["items"]
+        assert (action["id"], action["kind"], action["duration"]) == (action_id, "video", 1.0)
         assert action["packed_alpha"] is True
-        for item in (avatar, action):
-            poster = api.get(item["poster_url"])
-            assert poster.content == b"poster"
-            assert poster.headers["content-type"] == "image/png"
-            assert poster.headers["cache-control"] == "private, max-age=300"
-            if item is action:
-                assert poster.headers["X-Preview-Alpha-Mode"] == "straight"
-        assert seen == ["avatar/retrieve", "framesequence/retrieve", "avatar/poster", "framesequence/poster"]
+        poster = api.get(action["poster_url"])
+        assert poster.headers["content-type"] == "image/png"
+        assert poster.headers["cache-control"] == "private, max-age=300"
+        assert poster.headers["X-Preview-Alpha-Mode"] == "straight"
+        with Image.open(BytesIO(poster.content)) as image:
+            assert image.size == original.size
+            assert 110 <= image.getpixel((0, 0))[3] <= 145
 
-        if avatar_file_field == "video_file":
-            assert api.get(avatar["preview_url"]).content == b"portrait"
+        file_bytes = preview_file.read_bytes()
         response = api.get(action["url"], headers={"Range": "bytes=0-2"})
         assert response.status_code == 206
-        assert response.headers["content-range"] == "bytes 0-2/15"
-        assert response.content == b"act"
+        assert response.headers["content-range"] == f"bytes 0-2/{len(file_bytes)}"
+        assert response.content == file_bytes[:3]
+        assert api.get(action["url"], headers={"Range": f"bytes={len(file_bytes)}-"}).status_code == 416
 
-    assert seen[-1] == "framesequence/stream"
+
+def test_missing_and_outside_media_are_not_served(monkeypatch, tmp_path):
+    media_root = tmp_path / "media"
+    media_root.mkdir()
+    Image.new("RGB", (16, 16)).save(tmp_path / "outside.png")
+    (media_root / "escape.png").symlink_to(tmp_path / "outside.png")
+    _seed_catalog(
+        tmp_path,
+        Avatar(id=UUID(AVATAR_ID), video_file="escape.png"),
+        Avatar(id=UUID(VIDEO_ID), video_file="missing.png"),
+    )
+    with _api(monkeypatch, tmp_path, _unexpected_upstream, media_root=str(media_root)) as api:
+        for avatar_id in (AVATAR_ID, VIDEO_ID):
+            for endpoint in ("preview", "poster"):
+                assert api.get(f"{ROUTE}/avatars/{avatar_id}/{endpoint}").status_code == 404
