@@ -121,7 +121,7 @@ Preview the composition in the center and edit clips on the timeline below. The 
 
 New offline video projects default to a 9:16 aspect ratio, 2K resolution, the LatentSync model, and MP4. If the avatar's native resolution is below 2K, the workspace uses the highest available resolution for that avatar. Choose MOV, MKV, or MP4 to the right of the generation model on the timeline toolbar. Reopening a project restores its saved settings.
 
-Each text card has its own speech duration factor, emotion weight, and optional emotion reference. These settings apply to preview, single-card regeneration, and batch generation. With IndexTTS 2.5, a higher duration factor produces longer speech.
+Each text card has its own speech duration factor, emotion weight, and optional emotion reference. New cards start with an emotion weight of 0. These settings apply to preview, single-card regeneration, and batch generation. With IndexTTS 2.5, a higher duration factor produces longer speech.
 
 Generate and Save writes `project.json` next to the exported video and archives generated narration and local imports in `project-media`. In the asset library, use Edit on an exported video to restore its avatar, model, narration settings, composition, output settings, and timeline. Refreshing the offline editor reloads the saved project for the current export.
 

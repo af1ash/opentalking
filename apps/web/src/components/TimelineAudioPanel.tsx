@@ -23,7 +23,7 @@ type Props = {
 const blockNumber = (index: number) => String(index + 1).padStart(2, "0");
 
 function newBlock(text = ""): Block {
-  return { id: newClipId(), text, duration_factor: 1, emo_alpha: 1, emo_prompt_id: "" };
+  return { id: newClipId(), text, duration_factor: 1, emo_alpha: 0, emo_prompt_id: "" };
 }
 
 export function TimelineAudioPanel({
