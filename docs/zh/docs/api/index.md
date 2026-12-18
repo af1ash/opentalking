@@ -47,6 +47,8 @@ multipart 上传（`multipart/form-data`）。
 
 `POST /offline-video/livetalk/video` 接收 multipart 表单中的 WAV 文件 `audio_file`、时间线 JSON 字符串 `timeline` 和可选的动作脚本数组字符串 `vscript`。OpenTalking 将两个文本字段独立转发给 LiveTalk 的 `POST /digital-human/api/video/create`。LiveTalk 分别保存这两个字段，继续使用 `vscript` 编排动作。
 
+表单字段 `vformat` 接受 `mov`、`mkv` 或 `mp4`，默认 `mp4`。OpenTalking 将它作为 `vformat` 转发给 LiveTalk，并按所选格式保存和下载成片。
+
 时间线对象包含 `version: 1`、`time_unit: "seconds"`、帧率 `fps`、总时长 `duration` 和有序片段数组 `clips`。`fps` 支持 24、30 和 50，默认 24，并用于 LiveTalk 的导出帧率。
 顶层的 `resolution` 记录所选输出的像素宽高 `width` 和 `height`，`aspect_ratio` 记录所选画幅比例，例如 `"9:16"`。
 

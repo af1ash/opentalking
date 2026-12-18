@@ -119,6 +119,8 @@ The new **离线视频制作** (Offline Video Production) tab keeps the original
 
 Preview the composition in the center and edit clips on the timeline below. The upper-right corner of the video preview contains the aspect ratio, resolution, and preview playback controls. The Composition tab in the Video Assets panel controls the background and avatar placement. The play button on each text card synthesizes speech for preview. **全部生成音频** (Generate All Audio) and the regenerate button on each card add narration and its asset metadata to the timeline. On the timeline toolbar, choose a model and click **生成与保存** (Generate and Save) to generate a video from the audio track. Add audio to the timeline before generating video. After generation succeeds, use the buttons next to Generate and Save to add the result to the timeline, download it, or open the asset library. A confirmation appears in the lower-right corner.
 
+The **视频格式** (Video Format) selector sits to the right of the generation model on the timeline toolbar. Choose MOV, MKV, or MP4. The default is MP4. Reopening a saved project restores its selected format.
+
 Each text card has its own speech duration factor, emotion weight, and optional emotion reference. These settings apply to preview, single-card regeneration, and batch generation. With IndexTTS 2.5, a higher duration factor produces longer speech.
 
 Generate and Save writes `project.json` next to the exported video and archives generated narration and local imports in `project-media`. In the asset library, use Edit on an exported video to restore its avatar, model, narration settings, composition, output settings, and timeline. Refreshing the offline editor reloads the saved project for the current export.

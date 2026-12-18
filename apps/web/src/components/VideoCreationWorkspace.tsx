@@ -31,7 +31,11 @@ import {
   type VideoCreationRTMPSJob,
   type VoiceCatalogItem,
 } from "../lib/api";
-import { createLiveTalkVideo, getLiveTalkAvatars, getLiveTalkVoices, LIVETALK_VIDEO_MODELS, synthesizeLiveTalkAudio, type LiveTalkAvatar, type LiveTalkModel, type LiveTalkSpeechSettings, type LiveTalkVoice } from "../lib/livetalk";
+import {
+  createLiveTalkVideo, getLiveTalkAvatars, getLiveTalkVoices, LIVETALK_VIDEO_FORMATS, LIVETALK_VIDEO_MODELS,
+  synthesizeLiveTalkAudio, type LiveTalkAvatar, type LiveTalkModel, type LiveTalkSpeechSettings,
+  type LiveTalkVideoFormat, type LiveTalkVoice,
+} from "../lib/livetalk";
 import { renderTimelineAudio } from "../lib/timelineAudio";
 import { DEFAULT_TIMELINE_FPS, serializeTimeline, type TimelineFps } from "../lib/timelineEditing";
 import { archiveProjectTimeline, restoreProjectTimeline, type NarrationBlock, type OfflineAspectRatio, type SavedOfflineVideo } from "../lib/offlineVideoProject";
@@ -559,6 +563,9 @@ export function VideoCreationWorkspace({
   const [liveTalkVoiceId, setLiveTalkVoiceId] = useState(savedProject?.voiceId ?? "");
   const [liveTalkVoiceError, setLiveTalkVoiceError] = useState("");
   const [liveTalkModel, setLiveTalkModel] = useState<LiveTalkModel>(savedProject?.model ?? "musetalk");
+  const [liveTalkVideoFormat, setLiveTalkVideoFormat] = useState<LiveTalkVideoFormat>(
+    () => LIVETALK_VIDEO_FORMATS.find((format) => format === savedProject?.output.format) ?? "mp4",
+  );
   const [indexttsConfig, setIndexttsConfig] = useState<IndexTTSConfig>(() => freshIndexTTSConfig());
   const [indexttsEmotionAudioFile, setIndexttsEmotionAudioFile] = useState<File | null>(null);
   const [activeIndexTTSPresetLabel, setActiveIndexTTSPresetLabel] = useState<string | null>(null);
@@ -1232,11 +1239,13 @@ export function VideoCreationWorkspace({
       const [mix, archive] = await Promise.all([renderTimelineAudio(audioClips), archiveProjectTimeline(editor)]);
       const { id, name, width, height } = liveTalkAvatar;
       const item = await createLiveTalkVideo({
-        avatarId: id, avatarName: name, title, model: liveTalkModel, timeline: timelineJson,
+        avatarId: id, avatarName: name, title, model: liveTalkModel, videoFormat: liveTalkVideoFormat, timeline: timelineJson,
         ...mix, voiceId: selectedLiveTalkVoiceId,
         project: {
           version: 1, title, avatar: { id, name, width, height }, voiceId: selectedLiveTalkVoiceId, model: liveTalkModel,
-          output: { aspectRatio: videoOutputAspect, resolution: selectedOutputResolution, fps: timelineFps },
+          output: {
+            aspectRatio: videoOutputAspect, resolution: selectedOutputResolution, fps: timelineFps, format: liveTalkVideoFormat,
+          },
           composition: {
             backgroundId: videoBackgroundId, backgroundColor: videoBackgroundColor ?? null,
             avatarAdjust: videoAvatarAdjust, anchor: videoAvatarAnchor, fit: videoAvatarFit, baseScale: videoAvatarBaseScale,
@@ -2117,7 +2126,16 @@ export function VideoCreationWorkspace({
         backgroundColor={videoBackgroundColor ?? undefined}
         avatarLayer={videoAvatarPreviewLayer}
         generationAction={<>
-          {generationModel}
+          <div className="flex flex-wrap items-center gap-2">
+            {generationModel}
+            <label className="timeline-model-picker">
+              视频格式
+              <select aria-label="视频格式" className="timeline-button" value={liveTalkVideoFormat} disabled={generating}
+                onChange={(event) => setLiveTalkVideoFormat(event.target.value as LiveTalkVideoFormat)}>
+                {LIVETALK_VIDEO_FORMATS.map((format) => <option key={format} value={format}>{format.toUpperCase()}</option>)}
+              </select>
+            </label>
+          </div>
           <div className="timeline-generation-actions">
             <button type="button" className="timeline-primary" disabled={generating || !liveTalkAvatar}
               onClick={() => void handleTimelineGenerate()}>
