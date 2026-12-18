@@ -2,15 +2,25 @@ from __future__ import annotations
 
 from hmac import compare_digest
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from sqladmin import Admin, ModelView
 from sqladmin.authentication import AuthenticationBackend
 from sqladmin.filters import AllUniqueStringValuesFilter, BooleanFilter, OperationColumnFilter
+from wtforms import SelectField
 
 from apps.api.core.config import Settings
 
 from .database import create_livetalk_engine
 from .models import Avatar, FrameSequence, Voice
+
+
+def _check_admin_origin(request: Request) -> None:
+    origin = request.headers.get("origin")
+    expected = f"{request.url.scheme}://{request.url.netloc}"
+    if request.headers.get("sec-fetch-site") in {"cross-site", "same-site"} or (
+        origin is not None and origin != expected
+    ):
+        raise HTTPException(status_code=403, detail="Cross-origin admin request")
 
 
 class _AdminAuthentication(AuthenticationBackend):
@@ -24,6 +34,7 @@ class _AdminAuthentication(AuthenticationBackend):
         self._password = password.encode()
 
     async def login(self, request: Request) -> bool:
+        _check_admin_origin(request)
         async with request.form() as form:
             password = form.get("password")
             if (
@@ -37,6 +48,8 @@ class _AdminAuthentication(AuthenticationBackend):
         return True
 
     async def authenticate(self, request: Request) -> bool:
+        if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+            _check_admin_origin(request)
         return request.session.get("user_id") == "admin"
 
     async def logout(self, request: Request) -> bool:
@@ -44,16 +57,13 @@ class _AdminAuthentication(AuthenticationBackend):
         return True
 
 
-class _ReadOnlyView(ModelView):
-    can_create = False
-    can_edit = False
-    can_delete = False
+class _AssetView(ModelView):
     can_export = False
 
 
 def _register_views(admin: Admin) -> None:
     # SQLAdmin binds the session factory to each class at registration.
-    class AvatarView(_ReadOnlyView, model=Avatar):
+    class AvatarView(_AssetView, model=Avatar):
         name = "Avatar"
         name_plural = "Avatars"
         column_list = [Avatar.name, Avatar.model_name, Avatar.status, Avatar.process_status]
@@ -74,8 +84,18 @@ def _register_views(admin: Admin) -> None:
             Avatar.update_time,
         ]
         column_default_sort = [(Avatar.created_time, True), (Avatar.id, False)]
+        form_columns = [
+            Avatar.name,
+            Avatar.model_name,
+            Avatar.gender,
+            Avatar.width,
+            Avatar.height,
+            Avatar.video_file,
+            Avatar.status,
+            Avatar.process_status,
+        ]
 
-    class FrameSequenceView(_ReadOnlyView, model=FrameSequence):
+    class FrameSequenceView(_AssetView, model=FrameSequence):
         name = "Frame sequence"
         name_plural = "Frame sequences"
         column_list = [
@@ -104,8 +124,21 @@ def _register_views(admin: Admin) -> None:
             FrameSequence.update_time,
         ]
         column_default_sort = [(FrameSequence.created_time, True), (FrameSequence.id, False)]
+        form_columns = [
+            FrameSequence.avatar,
+            FrameSequence.name,
+            FrameSequence.model_name,
+            FrameSequence.width,
+            FrameSequence.height,
+            FrameSequence.isstatic,
+            FrameSequence.video_file,
+            FrameSequence.video_gif,
+            FrameSequence.video_mp4,
+            FrameSequence.status,
+            FrameSequence.process_status,
+        ]
 
-    class VoiceView(_ReadOnlyView, model=Voice):
+    class VoiceView(_AssetView, model=Voice):
         name = "Voice"
         name_plural = "Voices"
         column_list = [Voice.name, Voice.material_type, Voice.source_type, Voice.status]
@@ -125,6 +158,20 @@ def _register_views(admin: Admin) -> None:
             Voice.update_time,
         ]
         column_default_sort = [(Voice.created_time, True), (Voice.id, False)]
+        form_columns = [
+            Voice.name,
+            Voice.material_type,
+            Voice.source_type,
+            Voice.description,
+            Voice.text,
+            Voice.wav_file,
+            Voice.status,
+        ]
+        form_overrides = {"material_type": SelectField, "source_type": SelectField}
+        form_args = {
+            "material_type": {"choices": [("timbre", "Timbre"), ("emotion", "Emotion")]},
+            "source_type": {"choices": [("system", "System"), ("user", "User")]},
+        }
 
     admin.add_view(AvatarView)
     admin.add_view(FrameSequenceView)
@@ -143,7 +190,7 @@ def mount_livetalk_admin(app: FastAPI, settings: Settings) -> None:
         )
 
     try:
-        engine = create_livetalk_engine(settings.livetalk_sqlite_path, read_only=True)
+        engine = create_livetalk_engine(settings.livetalk_sqlite_path)
     except OSError as exc:
         raise RuntimeError(
             "Cannot open the local admin database. Check OPENTALKING_LIVETALK_SQLITE_PATH."

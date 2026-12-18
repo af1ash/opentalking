@@ -20,8 +20,8 @@ def create_livetalk_engine(path: str | Path, *, read_only: bool = False) -> Engi
         database=database.as_uri(),
         query={"uri": "true", "mode": "ro" if read_only else "rw"},
     )
-    # Open a fresh connection for read-only snapshots that may be replaced on disk.
-    engine = create_engine(url, poolclass=NullPool if read_only else None)
+    # Closing the SQLite connection releases locks after a failed deferred constraint check.
+    engine = create_engine(url, poolclass=NullPool)
 
     @event.listens_for(engine, "connect")
     def enable_foreign_keys(connection: Connection, _connection_record: object) -> None:

@@ -254,7 +254,9 @@ opentalking-unified
 
 ## 本地 SQLite 管理后台
 
-OpenTalking 的 `/admin/` 可以查看、搜索和筛选本地 SQLite 中的形象、动作素材和音色。后台使用只读连接，支持 unified 模式和独立 API 模式。
+OpenTalking 的 `/admin/` 可以搜索、筛选、新增、编辑和删除本地 SQLite 中的形象、动作素材和音色。unified 模式和独立 API 模式均可使用。
+
+在对应列表点击 **New** 新增，使用行内的编辑和删除按钮修改现有记录。媒体字段填写素材目录中的已有文件路径，表单只写入数据库记录。删除形象会一并删除关联的动作记录。存在视频或音频引用时，SQLite 会拒绝相应删除。
 
 在 OpenTalking 仓库根目录运行 `uv pip install -e .`，将依赖安装到现有的虚拟环境，然后在 `.env` 中配置以下变量。
 

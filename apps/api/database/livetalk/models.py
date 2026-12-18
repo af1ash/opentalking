@@ -116,6 +116,9 @@ class Avatar(_ProcessedMediaRecord, Base):
         back_populates="avatar", cascade="all, delete"
     )
 
+    def __str__(self) -> str:
+        return f"{self.name} ({self.id})" if self.name else str(self.id)
+
 
 class FrameSequence(_ProcessedMediaRecord, Base):
     __tablename__ = "digital_human_framesequence"

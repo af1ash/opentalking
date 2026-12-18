@@ -267,7 +267,9 @@ duplicating the complete default configuration.
 
 ## Local SQLite admin
 
-OpenTalking's `/admin/` shows avatars, frame sequences, and voices from the local SQLite catalog, with search and filters. It uses a read-only connection and is available in both unified and standalone API modes.
+OpenTalking's `/admin/` lets you search, filter, create, edit, and delete avatars, frame sequences, and voices in the local SQLite catalog. It is available in both unified and standalone API modes.
+
+Click **New** in the relevant list to add a record. Use the row's edit and delete buttons to manage existing records. Enter paths to existing media files in the forms, which write database records only. Deleting an avatar also deletes its frame sequence records. SQLite rejects deletions that would break references from video or audio records.
 
 From the OpenTalking repository root, run `uv pip install -e .` to install dependencies into the existing virtual environment, then set the following variables in `.env`.
 

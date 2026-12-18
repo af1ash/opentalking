@@ -1,14 +1,16 @@
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import URL, create_engine
+from sqlalchemy import URL, create_engine, select
 from sqlalchemy.orm import Session
 
 from apps.api.core.config import Settings
 from apps.api.database.livetalk.admin import mount_livetalk_admin
-from apps.api.database.livetalk.models import Avatar, Base, FrameSequence, Voice
+from apps.api.database.livetalk.models import Audio, Avatar, Base, FrameSequence, Voice
 
 
-def test_admin_requires_login_and_only_allows_reading_the_local_catalog(tmp_path):
+@pytest.fixture
+def admin_catalog(tmp_path):
     database_path = tmp_path / "catalog.sqlite3"
     engine = create_engine(URL.create("sqlite+pysqlite", database=str(database_path)))
     with engine.begin() as connection:
@@ -23,8 +25,6 @@ def test_admin_requires_login_and_only_allows_reading_the_local_catalog(tmp_path
                 Voice(name="Local Emotion", material_type="emotion"),
             ]
         )
-    engine.dispose()
-
     settings = Settings(
         _env_file=None,
         livetalk_sqlite_path=str(database_path),
@@ -35,31 +35,143 @@ def test_admin_requires_login_and_only_allows_reading_the_local_catalog(tmp_path
     mount_livetalk_admin(app, settings)
 
     with TestClient(app, follow_redirects=False) as client:
-        avatars = "/admin/avatar/list"
-        assert client.get(avatars).headers["location"].endswith("/admin/login")
+        yield client, engine, avatar.id
+    engine.dispose()
+
+
+def _login(client):
+    response = client.post(
+        "/admin/login", data={"username": "admin", "password": "example-test-password"}
+    )
+    assert response.status_code == 302
+
+
+def test_admin_requires_login_and_preserves_catalog_browsing(admin_catalog):
+    client, _, avatar_id = admin_catalog
+    avatars = "/admin/avatar/list"
+    assert client.get(avatars).headers["location"].endswith("/admin/login")
+    assert client.post("/admin/avatar/create").headers["location"].endswith("/admin/login")
+    assert (
+        client.post("/admin/login", data={"username": "admin", "password": "bad"}).status_code
+        == 400
+    )
+    _login(client)
+
+    assert "Local Avatar" in client.get(avatars, params={"search": "Local Avatar"}).text
+    assert "avatar.mp4" in client.get(f"/admin/avatar/details/{avatar_id}").text
+    assert "Local Action" in client.get("/admin/frame-sequence/list").text
+    voices = client.get("/admin/voice/list", params={"material_type": "emotion"})
+    assert "Local Emotion" in voices.text
+    assert "Local Timbre" not in voices.text
+
+    unauthorized = client.delete(
+        "/admin/avatar/delete",
+        params={"pks": str(avatar_id)},
+        headers={"Origin": "http://another-origin.test"},
+    )
+    assert unauthorized.status_code == 403
+    assert client.get(f"/admin/avatar/details/{avatar_id}").status_code == 200
+    assert client.get("/admin/logout").status_code == 302
+    assert client.get(avatars).headers["location"].endswith("/admin/login")
+
+
+def test_admin_creates_edits_and_deletes_avatars_and_frame_sequences(admin_catalog):
+    client, engine, _ = admin_catalog
+    _login(client)
+    avatar_fields = {"name": "New Avatar", "video_file": "new.mp4", "status": "1"}
+    assert client.get("/admin/avatar/create").status_code == 200
+    assert client.post("/admin/avatar/create", data=avatar_fields).status_code == 302
+    with Session(engine) as session:
+        avatar_id = session.scalars(select(Avatar.id).where(Avatar.name == "New Avatar")).one()
+
+    assert (
+        client.post(
+            f"/admin/avatar/edit/{avatar_id}", data={**avatar_fields, "name": "Renamed Avatar"}
+        ).status_code
+        == 302
+    )
+    action_form = client.get("/admin/frame-sequence/create")
+    assert action_form.status_code == 200
+    assert f"Renamed Avatar ({avatar_id})" in action_form.text
+    action_fields = {
+        "avatar": str(avatar_id),
+        "name": "New Action",
+        "video_file": "action.mp4",
+        "status": "1",
+    }
+    assert client.post("/admin/frame-sequence/create", data=action_fields).status_code == 302
+    with Session(engine) as session:
+        action = session.scalars(
+            select(FrameSequence).where(FrameSequence.name == "New Action")
+        ).one()
+        assert action.avatar_id == avatar_id
+        action_id = action.id
+
+    assert (
+        client.post(
+            f"/admin/frame-sequence/edit/{action_id}", data={**action_fields, "status": "0"}
+        ).status_code
+        == 302
+    )
+    with Session(engine) as session:
+        assert session.get(FrameSequence, action_id).status == 0
+
+    assert (
+        client.delete("/admin/frame-sequence/delete", params={"pks": str(action_id)}).status_code
+        == 200
+    )
+    with Session(engine) as session, session.begin():
+        assert session.get(FrameSequence, action_id) is None
+        session.add(FrameSequence(avatar_id=avatar_id, name="Linked Action"))
+
+    assert client.delete("/admin/avatar/delete", params={"pks": str(avatar_id)}).status_code == 200
+    with Session(engine) as session:
+        assert session.get(Avatar, avatar_id) is None
         assert (
-            client.post("/admin/login", data={"username": "admin", "password": "bad"}).status_code
-            == 400
-        )
-        assert (
-            client.post(
-                "/admin/login", data={"username": "admin", "password": "example-test-password"}
-            ).status_code
-            == 302
+            session.scalars(
+                select(FrameSequence).where(FrameSequence.avatar_id == avatar_id)
+            ).first()
+            is None
         )
 
-        assert "Local Avatar" in client.get(avatars, params={"search": "Local Avatar"}).text
-        assert "avatar.mp4" in client.get(f"/admin/avatar/details/{avatar.id}").text
-        assert "Local Action" in client.get("/admin/frame-sequence/list").text
-        voices = client.get("/admin/voice/list", params={"material_type": "emotion"})
-        assert "Local Emotion" in voices.text
-        assert "Local Timbre" not in voices.text
 
-        assert client.post("/admin/avatar/create").status_code == 403
-        assert client.post(f"/admin/avatar/edit/{avatar.id}").status_code == 403
-        assert (
-            client.delete("/admin/avatar/delete", params={"pks": str(avatar.id)}).status_code == 403
-        )
+def test_admin_manages_voices_and_honors_audio_references(admin_catalog):
+    client, engine, _ = admin_catalog
+    _login(client)
+    voice_fields = {
+        "name": "New Voice",
+        "material_type": "emotion",
+        "source_type": "user",
+        "wav_file": "voices/new.wav",
+        "status": "1",
+    }
+    voice_form = client.get("/admin/voice/create")
+    assert voice_form.status_code == 200
+    assert 'value="timbre"' in voice_form.text
+    assert client.post("/admin/voice/create", data=voice_fields).status_code == 302
+    with Session(engine) as session, session.begin():
+        voice = session.scalars(select(Voice).where(Voice.name == "New Voice")).one()
+        assert voice.material_type == "emotion"
+        assert voice.wav_file == "voices/new.wav"
+        voice_id = voice.id
+        audio = Audio(emotion_id=voice_id)
+        session.add(audio)
+        session.flush()
+        audio_id = audio.id
 
-        assert client.get("/admin/logout").status_code == 302
-        assert client.get(avatars).headers["location"].endswith("/admin/login")
+    assert (
+        client.post(
+            f"/admin/voice/edit/{voice_id}",
+            data={**voice_fields, "description": "Updated description"},
+        ).status_code
+        == 302
+    )
+    denied = client.delete("/admin/voice/delete", params={"pks": str(voice_id)})
+    assert "error=" in denied.headers["HX-Redirect"]
+    with Session(engine) as session, session.begin():
+        assert session.get(Voice, voice_id).description == "Updated description"
+        session.delete(session.get(Audio, audio_id))
+
+    assert client.delete("/admin/voice/delete", params={"pks": str(voice_id)}).status_code == 200
+    with Session(engine) as session:
+        assert session.get(Voice, voice_id) is None
