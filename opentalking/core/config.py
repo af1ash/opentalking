@@ -14,6 +14,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from opentalking.core.model_paths import local_audio_model_root, model_root
 
 
+OfflineVideoCatalogSource = Literal["local", "livetalk"]
+
+
 def _flatten_config(raw: dict[str, Any] | None) -> dict[str, Any]:
     if not raw:
         return {}
@@ -424,6 +427,7 @@ class Settings(BaseSettings):
     livetalk_admin_secret_key: SecretStr = SecretStr("")
     livetalk_admin_secure_cookie: bool = False
     livetalk_media_root: str = ""
+    offline_video_catalog_source: OfflineVideoCatalogSource = "local"
     offline_video_backend: Literal["livetalk", "omnirt"] = "livetalk"
     offline_video_omnirt_endpoint: str = ""
     offline_video_omnirt_tts_url: str = ""

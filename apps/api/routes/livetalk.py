@@ -3,8 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from contextlib import asynccontextmanager, contextmanager
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -15,7 +14,7 @@ import wave
 import anyio
 import httpx
 from fastapi import APIRouter, File, Form, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
@@ -23,7 +22,7 @@ from starlette.concurrency import run_in_threadpool
 from apps.api.database.livetalk.catalog import read_catalog
 from apps.api.database.livetalk.models import FrameSequence
 from apps.api.services.livetalk_media import local_media_path, make_poster, video_info
-from opentalking.core.config import Settings
+from opentalking.core.config import OfflineVideoCatalogSource, Settings
 from opentalking.export_store import PROJECT_MEDIA_KEY, create_video_export_from_file
 from opentalking.providers.synthesis.omnirt import auth_headers
 
@@ -190,11 +189,68 @@ async def _media_chunks(response: httpx.Response, max_bytes: int, service: str =
         raise HTTPException(status_code=502, detail=f"{service} 返回的媒体文件为空。")
 
 
+def _catalog_items(response: httpx.Response, key: str, label: str) -> list[dict]:
+    items = _payload(response).get(key)
+    if not isinstance(items, list) or any(
+        not isinstance(item, dict) or not item.get("id") or "name" not in item for item in items
+    ):
+        raise HTTPException(status_code=502, detail=f"LiveTalk 未返回有效的{label}列表。")
+    return items
+
+
 async def _retrieve_avatars(client: httpx.AsyncClient) -> list[dict]:
-    avatars = _payload(await client.get("avatar/retrieve")).get("avatars")
-    if not isinstance(avatars, list):
-        raise HTTPException(status_code=502, detail="LiveTalk 未返回形象列表。")
-    return avatars
+    return _catalog_items(await client.get("avatar/retrieve"), "avatars", "形象")
+
+
+def _catalog_source(request: Request, source: OfflineVideoCatalogSource | None = None) -> OfflineVideoCatalogSource:
+    return source or request.app.state.settings.offline_video_catalog_source
+
+
+def _asset_url(path: str, source: OfflineVideoCatalogSource | None) -> str:
+    return f"{ROUTE}/{path}?source={source}" if source else f"{ROUTE}/{path}"
+
+
+async def _proxy_media(request: Request, path: str, params: dict[str, str]) -> Response:
+    stack = AsyncExitStack()
+    try:
+        client = await stack.enter_async_context(_client(request.app.state.settings))
+        headers = {"Accept-Encoding": "identity"}
+        if media_range := request.headers.get("Range"):
+            headers["Range"] = media_range
+        upstream = await stack.enter_async_context(client.stream("GET", path, params=params, headers=headers))
+        forwarded = {
+            name: upstream.headers[name]
+            for name in (
+                "content-type", "content-length", "content-range", "accept-ranges",
+                "cache-control", PREVIEW_ALPHA_MODE_HEADER,
+            )
+            if name in upstream.headers
+        }
+        forwarded["X-Content-Type-Options"] = "nosniff"
+        if upstream.status_code == 416:
+            await stack.aclose()
+            forwarded.pop("content-length", None)
+            return Response(status_code=416, headers=forwarded)
+        if upstream.status_code == 404 or (upstream.is_success and "json" in upstream.headers.get("content-type", "")):
+            raise HTTPException(status_code=404, detail="LiveTalk 视频素材不可用。")
+        if not upstream.is_success:
+            raise HTTPException(
+                status_code=502, detail=f"LiveTalk 无法读取视频素材（HTTP {upstream.status_code}）。",
+            )
+    except BaseException as error:
+        with anyio.CancelScope(shield=True):
+            await stack.__aexit__(type(error), error, error.__traceback__)
+        raise
+
+    async def body():
+        try:
+            async for chunk in upstream.aiter_bytes():
+                yield chunk
+        finally:
+            with anyio.CancelScope(shield=True):
+                await stack.aclose()
+
+    return StreamingResponse(body(), status_code=upstream.status_code, headers=forwarded)
 
 
 @contextmanager
@@ -265,104 +321,204 @@ def _video_models(settings: Settings) -> tuple[str, ...]:
     return OMNIRT_VIDEO_MODELS if settings.offline_video_backend == "omnirt" else VIDEO_MODELS
 
 
-@router.get("/avatars")
-def list_avatars(request: Request):
+def _local_avatars(request: Request, source: OfflineVideoCatalogSource | None):
     with _local_catalog(request) as catalog:
         avatars = catalog.avatars()
-    return {
-        "items": [
+    return [
+        {
+            "id": str(avatar.id),
+            "name": avatar.name,
+            "width": avatar.width,
+            "height": avatar.height,
+            "preview_url": _asset_url(f"avatars/{avatar.id}/preview", source) if avatar.video_file else None,
+            "poster_url": _asset_url(f"avatars/{avatar.id}/poster", source) if avatar.video_file else None,
+        }
+        for avatar in avatars
+    ]
+
+
+@router.get("/avatars")
+async def list_avatars(request: Request, source: OfflineVideoCatalogSource | None = None):
+    settings = request.app.state.settings
+    if _catalog_source(request, source) == "local":
+        items = await run_in_threadpool(_local_avatars, request, source)
+    else:
+        async with _client(settings) as client:
+            avatars = await _retrieve_avatars(client)
+        items = [
             {
-                "id": str(avatar.id),
-                "name": avatar.name,
-                "width": avatar.width,
-                "height": avatar.height,
-                "preview_url": f"{ROUTE}/avatars/{avatar.id}/preview" if avatar.video_file else None,
-                "poster_url": f"{ROUTE}/avatars/{avatar.id}/poster" if avatar.video_file else None,
+                "id": str(avatar["id"]),
+                "name": avatar["name"],
+                "width": avatar.get("width"),
+                "height": avatar.get("height"),
+                "preview_url": _asset_url(f"avatars/{avatar['id']}/preview", "livetalk")
+                if avatar.get("video_file") else None,
+                "poster_url": _asset_url(f"avatars/{avatar['id']}/poster", "livetalk")
+                if avatar.get("image_file") or avatar.get("video_file") else None,
             }
             for avatar in avatars
         ]
-    }
+    return {"items": items, "video_models": _video_models(settings)}
 
 
-@router.get("/avatars/{avatar_id}/preview", response_model=None)
-def preview_avatar(avatar_id: UUID, request: Request):
+def _local_avatar_preview(request: Request, avatar_id: UUID) -> FileResponse:
     return _media_file_response(_avatar_media_path(request, avatar_id))
 
 
-@router.get("/avatars/{avatar_id}/poster", response_model=None)
-def avatar_poster(avatar_id: UUID, request: Request):
+@router.get("/avatars/{avatar_id}/preview", response_model=None)
+async def preview_avatar(avatar_id: UUID, request: Request, source: OfflineVideoCatalogSource | None = None):
+    if _catalog_source(request, source) == "livetalk":
+        return await _proxy_media(request, "avatar/stream", {"avatar_id": str(avatar_id)})
+    return await run_in_threadpool(_local_avatar_preview, request, avatar_id)
+
+
+def _local_avatar_poster(request: Request, avatar_id: UUID) -> Response:
     return _poster_response((_avatar_media_path(request, avatar_id), False))
 
 
-@router.get("/avatars/{avatar_id}/actions")
-def list_actions(avatar_id: UUID, request: Request):
+@router.get("/avatars/{avatar_id}/poster", response_model=None)
+async def avatar_poster(avatar_id: UUID, request: Request, source: OfflineVideoCatalogSource | None = None):
+    if _catalog_source(request, source) == "livetalk":
+        return await _proxy_media(request, "avatar/poster", {"avatar_id": str(avatar_id)})
+    return await run_in_threadpool(_local_avatar_poster, request, avatar_id)
+
+
+def _action_item(
+    action_id: str, name: str, duration: float | None,
+    packed_alpha: bool | None, source: OfflineVideoCatalogSource | None,
+) -> dict:
+    return {
+        "id": action_id,
+        "name": name,
+        "kind": "video",
+        "duration": duration,
+        "packed_alpha": packed_alpha,
+        "url": _asset_url(f"actions/{action_id}/media", source),
+        "poster_url": _asset_url(f"actions/{action_id}/poster", source),
+    }
+
+
+def _local_actions(avatar_id: UUID, request: Request, source: OfflineVideoCatalogSource | None):
     with _local_catalog(request) as catalog:
         actions = catalog.actions(avatar_id)
     root = _media_root(request)
     items = []
     for action in actions:
         duration, packed_alpha = _action_preview_info(*_action_video_paths(root, action))
-        items.append({
-            "id": str(action.id),
-            "name": action.name,
-            "kind": "video",
-            "duration": duration,
-            "packed_alpha": packed_alpha,
-            "url": f"{ROUTE}/actions/{action.id}/media",
-            "poster_url": f"{ROUTE}/actions/{action.id}/poster",
-        })
-    return {"items": items}
+        items.append(_action_item(str(action.id), action.name, duration, packed_alpha, source))
+    return items
 
 
-@router.get("/actions/{action_id}/media", response_model=None)
-def get_action_media(action_id: UUID, request: Request):
-    with _local_catalog(request) as catalog:
-        action = catalog.action(action_id)
-    if action is None:
-        raise HTTPException(status_code=404, detail="本地动作素材不存在。")
-    preview, original = _action_video_paths(_media_root(request), action)
-    return _media_file_response(preview or original)
+@router.get("/avatars/{avatar_id}/actions")
+async def list_actions(avatar_id: UUID, request: Request, source: OfflineVideoCatalogSource | None = None):
+    if _catalog_source(request, source) == "local":
+        return {"items": await run_in_threadpool(_local_actions, avatar_id, request, source)}
+    async with _client(request.app.state.settings) as client:
+        response = await client.get("framesequence/retrieve", params={"avatar_id": str(avatar_id), "isstatic": "false"})
+    actions = _catalog_items(response, "videos", "动作素材")
+    return {"items": [
+        _action_item(str(action["id"]), action["name"], action.get("duration"), action.get("packed_alpha"), "livetalk")
+        for action in actions if str(action.get("avatar_id")) == str(avatar_id)
+    ]}
 
 
-@router.get("/actions/{action_id}/poster", response_model=None)
-def get_action_poster(action_id: UUID, request: Request):
+def _local_action_paths(request: Request, action_id: UUID):
     with _local_catalog(request) as catalog:
         action = catalog.action(action_id)
     if action is None:
         raise HTTPException(status_code=404, detail="本地动作素材不存在。")
     root = _media_root(request)
-    preview, original = _action_video_paths(root, action)
+    return root, action, _action_video_paths(root, action)
+
+
+def _local_action_media(action_id: UUID, request: Request):
+    _, _, (preview, original) = _local_action_paths(request, action_id)
+    return _media_file_response(preview or original)
+
+
+@router.get("/actions/{action_id}/media", response_model=None)
+async def get_action_media(action_id: UUID, request: Request, source: OfflineVideoCatalogSource | None = None):
+    if _catalog_source(request, source) == "livetalk":
+        return await _proxy_media(request, "framesequence/stream", {"framesequence_id": str(action_id)})
+    return await run_in_threadpool(_local_action_media, action_id, request)
+
+
+def _local_action_poster(action_id: UUID, request: Request):
+    root, action, (preview, original) = _local_action_paths(request, action_id)
     _, packed_alpha = _action_preview_info(preview, original)
     thumbnail = local_media_path(root, action.video_gif, "image")
     return _poster_response((preview, packed_alpha), (original, False), (thumbnail, False))
 
 
-@router.get("/voices")
-def list_voices(request: Request, material_type: Literal["timbre", "emotion"] = "timbre"):
-    with _local_catalog(request) as catalog:
-        voices = catalog.voices(material_type)
+@router.get("/actions/{action_id}/poster", response_model=None)
+async def get_action_poster(action_id: UUID, request: Request, source: OfflineVideoCatalogSource | None = None):
+    if _catalog_source(request, source) == "livetalk":
+        return await _proxy_media(request, "framesequence/poster", {"framesequence_id": str(action_id)})
+    return await run_in_threadpool(_local_action_poster, action_id, request)
+
+
+def _voice_item(
+    voice_id: str, name: str, description: str | None,
+    has_sample: bool, source: OfflineVideoCatalogSource | None,
+) -> dict:
     return {
-        "items": [
-            {
-                "id": str(voice.id),
-                "name": voice.name,
-                "description": voice.description,
-                "sample_url": f"{ROUTE}/voices/{voice.id}/sample"
-                if material_type == "timbre" and voice.wav_file else None,
-            }
-            for voice in voices
-        ]
+        "id": voice_id,
+        "name": name,
+        "description": description,
+        "sample_url": _asset_url(f"voices/{voice_id}/sample", source) if has_sample else None,
     }
 
 
-@router.get("/voices/{voice_id}/sample")
-def play_voice_sample(voice_id: UUID, request: Request):
+def _local_voices(request: Request, material_type: str, source: OfflineVideoCatalogSource | None):
+    with _local_catalog(request) as catalog:
+        voices = catalog.voices(material_type)
+    return [
+        _voice_item(str(voice.id), voice.name, voice.description, material_type == "timbre" and bool(voice.wav_file), source)
+        for voice in voices
+    ]
+
+
+@router.get("/voices")
+async def list_voices(
+    request: Request,
+    material_type: Literal["timbre", "emotion"] = "timbre",
+    source: OfflineVideoCatalogSource | None = None,
+):
+    if _catalog_source(request, source) == "local":
+        return {"items": await run_in_threadpool(_local_voices, request, material_type, source)}
+    async with _client(request.app.state.settings) as client:
+        response = await client.get("voice/retrieve", params={"material_type": material_type})
+    voices = _catalog_items(response, "voices", "语音素材")
+    return {"items": [
+        _voice_item(
+            str(voice["id"]), voice["name"], voice.get("description"),
+            material_type == "timbre" and bool(voice.get("wav_file")), "livetalk",
+        )
+        for voice in voices
+    ]}
+
+
+def _local_voice_sample(voice_id: UUID, request: Request):
     with _local_catalog(request) as catalog:
         voice = catalog.timbre(voice_id)
     path = local_media_path(_media_root(request), voice.wav_file, "audio") if voice else None
     if path is not None and path.stat().st_size > request.app.state.settings.video_creation_audio_max_bytes:
         raise HTTPException(status_code=413, detail="音色试听文件超过大小限制。")
     return _media_file_response(path)
+
+
+@router.get("/voices/{voice_id}/sample")
+async def play_voice_sample(voice_id: UUID, request: Request, source: OfflineVideoCatalogSource | None = None):
+    if _catalog_source(request, source) == "local":
+        return await run_in_threadpool(_local_voice_sample, voice_id, request)
+    settings = request.app.state.settings
+    async with _client(settings) as client:
+        async with client.stream("GET", "voice/stream", params={"voice_id": str(voice_id)}) as upstream:
+            if upstream.status_code == 404:
+                raise HTTPException(status_code=404, detail="该 LiveTalk 音色的试听文件不可用。")
+            sample = b"".join([chunk async for chunk in _media_chunks(upstream, settings.video_creation_audio_max_bytes)])
+            content_type = upstream.headers.get("content-type", "").split(";", 1)[0]
+    return Response(sample, media_type=content_type if content_type.startswith("audio/") else "audio/wav")
 
 
 @router.post("/audio")

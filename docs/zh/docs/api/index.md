@@ -41,9 +41,11 @@ multipart 上传（`multipart/form-data`）。
 
 ## 离线视频时间线
 
-`GET /offline-video/livetalk/avatars` 从本地 SQLite 读取启用的形象，按创建时间倒序返回。`items` 中每项包含 `id`、`name`、`width`、`height`、`preview_url` 和 `poster_url`。形象没有素材路径时，两个 URL 均为 `null`。SQLite 默认位于 `./data/db.sqlite3`，可通过 `OPENTALKING_LIVETALK_SQLITE_PATH` 指定。数据库不可读时返回 HTTP 503。
+`GET /offline-video/livetalk/avatars` 默认从本地 SQLite 读取启用的形象，按创建时间倒序返回。`items` 中每项包含 `id`、`name`、`width`、`height`、`preview_url` 和 `poster_url`。形象没有素材路径时，两个 URL 均为 `null`。SQLite 默认位于 `./data/db.sqlite3`，可通过 `OPENTALKING_LIVETALK_SQLITE_PATH` 指定。数据库不可读时返回 HTTP 503。
 
-动作和音色列表也读取本地 SQLite。形象预览、动作视频、封面和音色试听使用数据库记录引用的本地文件。媒体路径默认相对于数据库目录，也可通过 `OPENTALKING_LIVETALK_MEDIA_ROOT` 配置。媒体文件不可用时返回 HTTP 404，预览、动作视频和音色试听支持 HTTP Range。
+本地模式下，动作和音色列表也读取 SQLite。形象预览、动作视频、封面和音色试听使用数据库记录引用的本地文件。媒体路径默认相对于数据库目录，也可通过 `OPENTALKING_LIVETALK_MEDIA_ROOT` 配置。媒体文件不可用时返回 HTTP 404，预览、动作视频和音色试听支持 HTTP Range。
+
+形象、动作、音色和情绪参考列表及其媒体端点都接受 `source=local` 或 `source=livetalk`。省略时使用 `OPENTALKING_OFFLINE_VIDEO_CATALOG_SOURCE`，默认为 `local`。LiveTalk 模式下，OpenTalking 分别转发 `avatar/retrieve`、`framesequence/retrieve` 和 `voice/retrieve`，媒体链接也指向对应来源。
 
 形象封面有透明通道时返回 PNG。动作列表提供 `poster_url` 和以秒为单位的 `duration`。`packed_alpha` 为 `true` 时，预览视频左半是 RGB，右半是灰度 alpha，动作封面返回合成后的透明 PNG。普通动作视频的封面为 JPEG。
 
@@ -62,7 +64,7 @@ multipart 上传（`multipart/form-data`）。
 
 `POST /offline-video/livetalk/audio` 返回 WAV，响应头 `X-LiveTalk-Audio-Id` 和 `X-LiveTalk-TTS-Model` 提供 LiveTalk 生成的音频 UUID 和合成模型。OmniRT 模式调用 `POST /v1/text2audio/indextts`，使用 `X-Offline-Audio-Id`（OpenTalking 生成的时间线素材 UUID）和 `X-Offline-TTS-Model`。
 
-音频请求接受 `duration_factor`（0.5–2.0，默认 1.0）、`emo_alpha`（0–1.0，默认 1.0）和可选的 `emo_prompt_id`（默认空）。`GET /offline-video/livetalk/voices?material_type=emotion` 从 SQLite 返回情绪参考，其 ID 用于 `emo_prompt_id`。生成配音的时间线 `source` 会记录此次合成的参数。
+音频请求接受 `duration_factor`（0.5–2.0，默认 1.0）、`emo_alpha`（0–1.0，默认 1.0）和可选的 `emo_prompt_id`（默认空）。`GET /offline-video/livetalk/voices?material_type=emotion` 从所选素材来源返回情绪参考，其 ID 用于 `emo_prompt_id`。生成配音的时间线 `source` 会记录此次合成的参数。
 
 当前视频合成使用已混合的 WAV。时间线 JSON 随任务保存，源媒体文件独立于 JSON。
 上传混合音频时，`message` 传入按片段起始时间排列、用换行拼接的配音原文，`voice` 传入生成时选中的 LiveTalk 音色 UUID。本地导入的音频没有配音文案时只参与混音。

@@ -6,12 +6,22 @@
 
 ## 离线视频制作
 
-离线视频制作从 OpenTalking 服务端的 `./data/db.sqlite3` 读取形象、动作、音色和情绪参考。将 LiveTalk 的 SQLite 文件和它引用的媒体目录复制到 `data/`，保留原有相对路径。可用 `OPENTALKING_LIVETALK_SQLITE_PATH` 指定数据库位置。封面、预览和试听从本地媒体读取，默认以数据库所在目录为根，可用 `OPENTALKING_LIVETALK_MEDIA_ROOT` 指定。目录沿用 LiveTalk 的素材 ID。
+离线视频制作默认从 OpenTalking 服务端的 `./data/db.sqlite3` 读取形象、动作、音色和情绪参考。将 LiveTalk 的 SQLite 文件和它引用的媒体目录复制到 `data/`，保留原有相对路径。可用 `OPENTALKING_LIVETALK_SQLITE_PATH` 指定数据库位置。封面、预览和试听从本地媒体读取，默认以数据库所在目录为根，可用 `OPENTALKING_LIVETALK_MEDIA_ROOT` 指定。目录沿用 LiveTalk 的素材 ID。
 
-音频生成和口型视频生成使用 LiveTalk。OpenTalking 服务端默认连接 `http://127.0.0.1:18000`，可通过 `OPENTALKING_LIVETALK_BASE_URL` 指定地址。如 LiveTalk 开启接口鉴权，在服务端设置 `OPENTALKING_LIVETALK_API_TOKEN`。旧客户端提交 OpenTalking 形象 ID 时，可通过 `OPENTALKING_LIVETALK_AVATAR_IDS` 配置映射，或按唯一同名匹配。
-离线视频制作默认由 LiveTalk 生成配音和口型视频。OpenTalking 服务端默认连接 `http://127.0.0.1:18000`，可通过 `OPENTALKING_LIVETALK_BASE_URL` 指定地址。如 LiveTalk 开启接口鉴权，在服务端设置 `OPENTALKING_LIVETALK_API_TOKEN`。离线视频制作直接使用 LiveTalk 形象 ID。旧客户端提交 OpenTalking 形象 ID 时，可通过 `OPENTALKING_LIVETALK_AVATAR_IDS` 配置映射，或按唯一同名匹配。
+要让离线工作台从 LiveTalk HTTP API 获取素材，在 OpenTalking API 服务的 `.env` 中设置以下变量并重启服务。
 
-LiveTalk 口型视频支持 MuseTalk 和 LatentSync，并保存到 OpenTalking 资产库。提交成片时，LiveTalk 服务需包含 `POST /digital-human/api/audio/upload`。参考视频、QuickTalk 双人对话和 RTMPS 发布沿用 OpenTalking 的对应接口。音色旁的播放按钮通过 LiveTalk 的 `GET /digital-human/api/voice/stream` 播放已有样本。文本卡片的试听和生成使用配音接口。
+```dotenv
+OPENTALKING_OFFLINE_VIDEO_CATALOG_SOURCE=livetalk
+OPENTALKING_LIVETALK_BASE_URL=http://127.0.0.1:18000
+# LiveTalk 启用接口鉴权时设置
+# OPENTALKING_LIVETALK_API_TOKEN=
+```
+
+形象、动作、音色和情绪参考的列表以及预览由 OpenTalking 转发。设为 `local` 可使用本地 SQLite。API 客户端可用 `?source=local` 或 `?source=livetalk` 为单次查询指定来源。`OPENTALKING_OFFLINE_VIDEO_BACKEND` 继续单独控制配音和视频生成后端。
+
+离线视频制作默认由 LiveTalk 生成配音和口型视频。旧客户端提交 OpenTalking 形象 ID 时，可通过 `OPENTALKING_LIVETALK_AVATAR_IDS` 配置映射，或按唯一同名匹配。
+
+LiveTalk 口型视频支持 MuseTalk 和 LatentSync，并保存到 OpenTalking 资产库。提交成片时，LiveTalk 服务需包含 `POST /digital-human/api/audio/upload`。参考视频、QuickTalk 双人对话和 RTMPS 发布沿用 OpenTalking 的对应接口。音色旁的播放按钮使用当前素材来源提供的样本。文本卡片的试听和生成使用配音接口。
 
 
 要将两种生成任务切换到 OmniRT，在 **OpenTalking API 服务**的 `.env` 中设置以下变量并重启服务。
@@ -25,7 +35,7 @@ OPENTALKING_OFFLINE_VIDEO_OMNIRT_ENDPOINT=http://127.0.0.1:9000
 # OMNIRT_API_KEY=
 ```
 
-离线专用地址优先于 `OMNIRT_ENDPOINT`。使用 `--mock` 或本地实时模型启动时，离线生成仍可读取 `.env` 中的 OmniRT 地址。OmniRT 模式下，配音使用 IndexTTS，成片使用 LatentSync。音色、情绪、形象和动作目录继续使用 LiveTalk。时间线混音仍上传到 LiveTalk 以取得 `audio_id`，因此两个 OmniRT 进程都需能读取同一套 LiveTalk SQLite 和媒体目录（`OMNIRT_LIVETALK_SQLITE_PATH`、`OMNIRT_LIVETALK_MEDIA_ROOT`）。用于成片的动作素材需在 LiveTalk 中登记。需要调整语速时，IndexTTS 服务须加载 2.5。把 `OPENTALKING_OFFLINE_VIDEO_BACKEND` 改回 `livetalk` 即可恢复旧流程，包括 MuseTalk。
+离线专用地址优先于 `OMNIRT_ENDPOINT`。使用 `--mock` 或本地实时模型启动时，离线生成仍可读取 `.env` 中的 OmniRT 地址。OmniRT 模式下，配音使用 IndexTTS，成片使用 LatentSync。时间线混音仍上传到 LiveTalk 以取得 `audio_id`，因此两个 OmniRT 进程都需能读取同一套 LiveTalk SQLite 和媒体目录（`OMNIRT_LIVETALK_SQLITE_PATH`、`OMNIRT_LIVETALK_MEDIA_ROOT`）。用于成片的动作素材需在 LiveTalk 中登记。需要调整语速时，IndexTTS 服务须加载 2.5。把 `OPENTALKING_OFFLINE_VIDEO_BACKEND` 改回 `livetalk` 即可恢复旧流程，包括 MuseTalk。
 
 打开顶部的「离线视频制作」，选择数字人形象。点击「形象动作素材」中的动作名称，片段会依次追加到目标视频轨。也可以导入本地动作视频。
 
@@ -133,7 +143,7 @@ OPENTALKING_OFFLINE_VIDEO_OMNIRT_ENDPOINT=http://127.0.0.1:9000
 
 工作台适应浏览器的可视区域。宽屏下时间线占工作区下半部分，轨道随可用高度调整。屏幕较窄或窗口较矮时，可在视频预览、音频生成、视频素材和时间线之间切换。超出显示区域的内容可在对应面板内滚动。
 
-顶部新增“离线视频制作”，原“视频创作”入口继续保留。在右侧「视频素材」的「数字人」标签页选择形象和动作素材。形象与动作列表来自 LiveTalk。
+顶部新增“离线视频制作”，原“视频创作”入口继续保留。在右侧「视频素材」的「数字人」标签页选择形象和动作素材。形象与动作列表使用配置的素材来源。
 
 中间画布用于预览，底部时间线用于编排。视频预览右上角提供画幅、分辨率和预览播放按钮，右侧「画面构图」标签页用于调整背景和人物位置。文本卡片的播放按钮生成音频供试听。「全部生成音频」和单条重新生成会将配音及素材记录加入时间线。在时间线工具栏选择生成模型并点击「生成与保存」，即可使用时间线音轨生成视频素材。空音轨会提示先生成或导入音频。生成完成后，「生成与保存」旁的「加入时间线」「下载」「资料库」按钮可用，页面右下角会提示已保存。
 
@@ -153,7 +163,7 @@ OPENTALKING_OFFLINE_VIDEO_OMNIRT_ENDPOINT=http://127.0.0.1:9000
 
 重叠时，视频 2 覆盖视频 1。视频原声静音，音频轨道独立播放。更换形象会清空当前时间线和已选素材。点击「生成与保存」会把当前编辑快照作为 [`timeline`](../../docs/api/index.md#离线视频时间线) 连同混合音频提交给 OpenTalking，再由配置的生成后端渲染。输出仍是根据音轨生成的口型视频。媒体格式需要浏览器支持。
 
-形象和动作目录分别来自 LiveTalk 的 `GET /digital-human/api/avatar/retrieve` 和 `GET /digital-human/api/framesequence/retrieve?avatar_id=<UUID>&isstatic=false`。卡片先显示静态封面，点击动作封面才请求播放视频。添加动作时优先复用列表里的时长，缺少时长才读取视频元数据。封面和视频均由 OpenTalking 转发。
+当素材来源设为 `livetalk` 时，形象和动作目录分别来自 LiveTalk 的 `GET /digital-human/api/avatar/retrieve` 和 `GET /digital-human/api/framesequence/retrieve?avatar_id=<UUID>&isstatic=false`。卡片先显示静态封面，点击动作封面才请求播放视频。添加动作时优先复用列表里的时长，缺少时长才读取视频元数据。封面和视频均由 OpenTalking 转发。
 
 时间线交互参考本地 omniclip 的片段拖动、源素材裁剪与切割模型，适配为 React 组件；上游 MIT 许可保存在 `apps/web/third_party/omniclip.LICENSE`。
 

@@ -140,6 +140,16 @@ def test_offline_omnirt_reuses_dotenv_address_when_launcher_clears_global_endpoi
     )
 
 
+def test_offline_video_catalog_source_is_independent_of_generation_backend(monkeypatch) -> None:
+    monkeypatch.setenv("OPENTALKING_OFFLINE_VIDEO_CATALOG_SOURCE", "livetalk")
+    monkeypatch.setenv("OPENTALKING_OFFLINE_VIDEO_BACKEND", "omnirt")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.offline_video_catalog_source == "livetalk"
+    assert settings.offline_video_backend == "omnirt"
+
+
 def test_offline_omnirt_address_override_takes_precedence_over_global_address() -> None:
     settings = Settings(
         _env_file=None,
