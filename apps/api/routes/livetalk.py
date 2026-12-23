@@ -39,6 +39,9 @@ TTS_MODEL_HEADER = "X-LiveTalk-TTS-Model"
 OFFLINE_AUDIO_ID_HEADER = "X-Offline-Audio-Id"
 OFFLINE_TTS_MODEL_HEADER = "X-Offline-TTS-Model"
 PREVIEW_ALPHA_MODE_HEADER = "X-Preview-Alpha-Mode"
+EXPOSED_HEADERS = (
+    AUDIO_ID_HEADER, TTS_MODEL_HEADER, OFFLINE_AUDIO_ID_HEADER, OFFLINE_TTS_MODEL_HEADER, PREVIEW_ALPHA_MODE_HEADER,
+)
 
 
 class SpeechRequest(BaseModel):
@@ -77,9 +80,23 @@ async def _client(settings: Settings):
 
 def _omnirt_url(settings: Settings, path: str) -> httpx.URL:
     override = settings.offline_video_omnirt_tts_url.strip() if path == OMNIRT_TTS_PATH else ""
-    config = "OPENTALKING_OFFLINE_VIDEO_OMNIRT_TTS_URL" if override else "OMNIRT_ENDPOINT"
+    offline_endpoint = settings.offline_video_omnirt_endpoint.strip()
+    if override:
+        address = override
+        config = "OPENTALKING_OFFLINE_VIDEO_OMNIRT_TTS_URL"
+    elif offline_endpoint:
+        address = offline_endpoint
+        config = "OPENTALKING_OFFLINE_VIDEO_OMNIRT_ENDPOINT"
+    else:
+        address = settings.omnirt_endpoint.strip() or settings.offline_video_omnirt_dotenv_endpoint
+        config = "OMNIRT_ENDPOINT"
+    if not address:
+        raise HTTPException(
+            status_code=503,
+            detail="OpenTalking API 未读取到离线 OmniRT 地址。请在当前配置文件中设置 OPENTALKING_OFFLINE_VIDEO_OMNIRT_ENDPOINT 或 OMNIRT_ENDPOINT。",
+        )
     try:
-        url = httpx.URL(override or settings.omnirt_endpoint.strip())
+        url = httpx.URL(address)
     except httpx.InvalidURL as exc:
         raise HTTPException(status_code=503, detail=f"请正确配置 {config}。") from exc
     if url.scheme not in {"http", "https"} or not url.host:

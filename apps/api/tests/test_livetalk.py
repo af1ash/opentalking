@@ -28,7 +28,9 @@ def _api(monkeypatch, tmp_path, handler, **overrides):
     app = FastAPI()
     settings = dict(
         offline_video_backend="livetalk",
+        offline_video_omnirt_endpoint="",
         offline_video_omnirt_tts_url="",
+        offline_video_omnirt_dotenv_endpoint="",
         omnirt_endpoint="",
         omnirt_api_key="",
         livetalk_base_url="http://livetalk.test",

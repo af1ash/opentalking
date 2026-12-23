@@ -15,14 +15,14 @@ LiveTalk 口型视频支持 MuseTalk 和 LatentSync，并保存到 OpenTalking �
 
 ```dotenv
 OPENTALKING_OFFLINE_VIDEO_BACKEND=omnirt
-OMNIRT_ENDPOINT=http://127.0.0.1:9000
+OPENTALKING_OFFLINE_VIDEO_OMNIRT_ENDPOINT=http://127.0.0.1:9000
 # IndexTTS 通过独立端口运行时取消下一行注释
 # OPENTALKING_OFFLINE_VIDEO_OMNIRT_TTS_URL=http://127.0.0.1:9012/v1/text2audio/indextts
 # OmniRT 已启用 API Key 时设置
 # OMNIRT_API_KEY=
 ```
 
-OmniRT 模式下，配音使用 IndexTTS，成片使用 LatentSync。音色、情绪、形象和动作目录继续使用 LiveTalk。时间线混音仍上传到 LiveTalk 以取得 `audio_id`，因此两个 OmniRT 进程都需能读取同一套 LiveTalk SQLite 和媒体目录（`OMNIRT_LIVETALK_SQLITE_PATH`、`OMNIRT_LIVETALK_MEDIA_ROOT`）。用于成片的动作素材需在 LiveTalk 中登记。需要调整语速时，IndexTTS 服务须加载 2.5。把 `OPENTALKING_OFFLINE_VIDEO_BACKEND` 改回 `livetalk` 即可恢复旧流程，包括 MuseTalk。
+离线专用地址优先于 `OMNIRT_ENDPOINT`。使用 `--mock` 或本地实时模型启动时，离线生成仍可读取 `.env` 中的 OmniRT 地址。OmniRT 模式下，配音使用 IndexTTS，成片使用 LatentSync。音色、情绪、形象和动作目录继续使用 LiveTalk。时间线混音仍上传到 LiveTalk 以取得 `audio_id`，因此两个 OmniRT 进程都需能读取同一套 LiveTalk SQLite 和媒体目录（`OMNIRT_LIVETALK_SQLITE_PATH`、`OMNIRT_LIVETALK_MEDIA_ROOT`）。用于成片的动作素材需在 LiveTalk 中登记。需要调整语速时，IndexTTS 服务须加载 2.5。把 `OPENTALKING_OFFLINE_VIDEO_BACKEND` 改回 `livetalk` 即可恢复旧流程，包括 MuseTalk。
 
 打开顶部的「离线视频制作」，选择数字人形象。点击「形象动作素材」中的动作名称，片段会依次追加到目标视频轨。也可以导入本地动作视频。
 
