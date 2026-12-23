@@ -4,10 +4,13 @@ import json
 import logging
 import re
 from contextlib import asynccontextmanager, contextmanager
+from contextlib import AsyncExitStack
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid4
+import wave
 
 import anyio
 import httpx
@@ -22,11 +25,15 @@ from apps.api.database.livetalk.models import FrameSequence
 from apps.api.services.livetalk_media import local_media_path, make_poster, video_info
 from opentalking.core.config import Settings
 from opentalking.export_store import PROJECT_MEDIA_KEY, create_video_export_from_file
+from opentalking.providers.synthesis.omnirt import auth_headers
 
 logger = logging.getLogger(__name__)
 ROUTE = "/offline-video/livetalk"
 router = APIRouter(prefix=ROUTE, tags=["offline-video"])
-VIDEO_MODELS = {"musetalk", "latentsync"}
+VIDEO_MODELS = ("musetalk", "latentsync")
+OMNIRT_VIDEO_MODELS = ("latentsync",)
+OMNIRT_TTS_PATH = "/v1/text2audio/indextts"
+OMNIRT_VIDEO_PATH = "/v1/audio2video/latentsync"
 VIDEO_FORMAT_MIME_TYPES = {
     "mov": "video/quicktime",
     "mkv": "video/x-matroska",
@@ -36,7 +43,12 @@ TIMELINE_FPS_OPTIONS = {24, 30, 50}
 DEFAULT_TIMELINE_FPS = 24
 AUDIO_ID_HEADER = "X-LiveTalk-Audio-Id"
 TTS_MODEL_HEADER = "X-LiveTalk-TTS-Model"
+OFFLINE_AUDIO_ID_HEADER = "X-Offline-Audio-Id"
+OFFLINE_TTS_MODEL_HEADER = "X-Offline-TTS-Model"
 PREVIEW_ALPHA_MODE_HEADER = "X-Preview-Alpha-Mode"
+EXPOSED_HEADERS = (
+    AUDIO_ID_HEADER, TTS_MODEL_HEADER, OFFLINE_AUDIO_ID_HEADER, OFFLINE_TTS_MODEL_HEADER, PREVIEW_ALPHA_MODE_HEADER,
+)
 
 
 class SpeechRequest(BaseModel):
@@ -73,41 +85,81 @@ async def _client(settings: Settings):
         raise HTTPException(status_code=502, detail="无法连接 LiveTalk，请检查服务地址。") from exc
 
 
-def _payload(response: httpx.Response) -> dict:
+def _omnirt_url(settings: Settings, path: str) -> httpx.URL:
+    override = settings.offline_video_omnirt_tts_url.strip() if path == OMNIRT_TTS_PATH else ""
+    offline_endpoint = settings.offline_video_omnirt_endpoint.strip()
+    if override:
+        address = override
+        config = "OPENTALKING_OFFLINE_VIDEO_OMNIRT_TTS_URL"
+    elif offline_endpoint:
+        address = offline_endpoint
+        config = "OPENTALKING_OFFLINE_VIDEO_OMNIRT_ENDPOINT"
+    else:
+        address = settings.omnirt_endpoint.strip() or settings.offline_video_omnirt_dotenv_endpoint
+        config = "OMNIRT_ENDPOINT"
+    if not address:
+        raise HTTPException(
+            status_code=503,
+            detail="OpenTalking API 未读取到离线 OmniRT 地址。请在当前配置文件中设置 OPENTALKING_OFFLINE_VIDEO_OMNIRT_ENDPOINT 或 OMNIRT_ENDPOINT。",
+        )
+    try:
+        url = httpx.URL(address)
+    except httpx.InvalidURL as exc:
+        raise HTTPException(status_code=503, detail=f"请正确配置 {config}。") from exc
+    if url.scheme not in {"http", "https"} or not url.host:
+        raise HTTPException(status_code=503, detail=f"请配置 {config}，使用 HTTP 或 HTTPS 地址。")
+    if override:
+        return url
+    return url.copy_with(path=f"{url.path.rstrip('/')}{path}", query=None, fragment=None)
+
+
+@asynccontextmanager
+async def _omnirt_client(settings: Settings):
+    try:
+        async with httpx.AsyncClient(
+            headers=auth_headers(settings), timeout=httpx.Timeout(2400, connect=10), trust_env=False,
+        ) as client:
+            yield client
+    except httpx.TimeoutException as exc:
+        raise HTTPException(status_code=504, detail="OmniRT 请求超时。") from exc
+    except httpx.RequestError as exc:
+        raise HTTPException(status_code=502, detail="无法连接 OmniRT，请检查服务地址。") from exc
+
+
+def _payload(response: httpx.Response, service: str = "LiveTalk") -> dict:
     try:
         body = response.json()
     except ValueError:
         body = None
     if not isinstance(body, dict):
-        raise HTTPException(status_code=502, detail=f"LiveTalk 返回了无效的响应（HTTP {response.status_code}）。")
+        raise HTTPException(status_code=502, detail=f"{service} 返回了无效的响应（HTTP {response.status_code}）。")
     if not response.is_success or body.get("status", "success") != "success":
         message = body.get("message") or body.get("detail") or f"HTTP {response.status_code}"
-        raise HTTPException(status_code=502, detail=f"LiveTalk：{message}")
+        raise HTTPException(status_code=502, detail=f"{service}：{message}")
     result = body.get("data", body)
     if not isinstance(result, dict):
-        raise HTTPException(status_code=502, detail="LiveTalk 未返回任务数据。")
+        raise HTTPException(status_code=502, detail=f"{service} 未返回任务数据。")
     return result
 
 
-def _media_id(record: dict, field: str) -> str:
+def _media_id(record: dict, field: str, service: str = "LiveTalk") -> str:
     try:
         if not record.get(field):
             raise ValueError
         return str(UUID(str(record.get("id"))))
     except ValueError as exc:
-        raise HTTPException(status_code=502, detail="LiveTalk 未返回可用的媒体文件。") from exc
+        raise HTTPException(status_code=502, detail=f"{service} 未返回可用的媒体文件。") from exc
 
 
-async def _create_audio(client: httpx.AsyncClient, settings: Settings, body: SpeechRequest) -> str:
+def _speech_payload(body: SpeechRequest, model: str) -> dict:
     text = body.text.strip()
     if not text:
         raise HTTPException(status_code=400, detail="请输入配音文本。")
-    result = _payload(await client.post("audio/create", json={
+    return {
         **body.model_dump(mode="json", exclude={"text"}, exclude_none=True),
         "message": text,
-        "model_name": settings.livetalk_tts_model,
-    }))
-    return _media_id(result, "audio_file")
+        "model_name": model,
+    }
 
 
 async def _resolve_avatar(client: httpx.AsyncClient, settings: Settings, avatar_id: str, avatar_name: str) -> str:
@@ -123,19 +175,19 @@ async def _resolve_avatar(client: httpx.AsyncClient, settings: Settings, avatar_
     return str(matching[0]["id"])
 
 
-async def _media_chunks(response: httpx.Response, max_bytes: int):
+async def _media_chunks(response: httpx.Response, max_bytes: int, service: str = "LiveTalk"):
     if not response.is_success or "json" in response.headers.get("content-type", ""):
         await response.aread()
-        _payload(response)
-        raise HTTPException(status_code=502, detail="LiveTalk 未返回媒体流。")
+        _payload(response, service)
+        raise HTTPException(status_code=502, detail=f"{service} 未返回媒体流。")
     size = 0
     async for chunk in response.aiter_bytes():
         size += len(chunk)
         if size > max_bytes:
-            raise HTTPException(status_code=413, detail="LiveTalk 生成的媒体超过大小限制。")
+            raise HTTPException(status_code=413, detail=f"{service} 生成的媒体超过大小限制。")
         yield chunk
     if size == 0:
-        raise HTTPException(status_code=502, detail="LiveTalk 返回的媒体文件为空。")
+        raise HTTPException(status_code=502, detail=f"{service} 返回的媒体文件为空。")
 
 
 async def _retrieve_avatars(client: httpx.AsyncClient) -> list[dict]:
@@ -207,6 +259,10 @@ def _action_preview_info(preview: Path | None, original: Path | None) -> tuple[f
         and selected.height == source.height
     )
     return selected.duration if selected else None, packed_alpha
+
+
+def _video_models(settings: Settings) -> tuple[str, ...]:
+    return OMNIRT_VIDEO_MODELS if settings.offline_video_backend == "omnirt" else VIDEO_MODELS
 
 
 @router.get("/avatars")
@@ -312,8 +368,29 @@ def play_voice_sample(voice_id: UUID, request: Request):
 @router.post("/audio")
 async def generate_audio(body: SpeechRequest, request: Request):
     settings = request.app.state.settings
+    if settings.offline_video_backend == "omnirt":
+        payload = _speech_payload(body, "indextts")
+        url = _omnirt_url(settings, OMNIRT_TTS_PATH)
+        async with _omnirt_client(settings) as client:
+            async with client.stream("POST", url, params={"outformat": "raw"}, json=payload) as upstream:
+                wav = b"".join([
+                    chunk async for chunk in _media_chunks(upstream, settings.video_creation_audio_max_bytes, "OmniRT")
+                ])
+        try:
+            with wave.open(BytesIO(wav), "rb") as recording:
+                if not recording.readframes(1):
+                    raise wave.Error("empty waveform")
+        except (wave.Error, EOFError) as exc:
+            raise HTTPException(status_code=502, detail="OmniRT IndexTTS 未返回有效的 WAV 文件。") from exc
+        return Response(wav, media_type="audio/wav", headers={
+            OFFLINE_AUDIO_ID_HEADER: str(uuid4()),
+            OFFLINE_TTS_MODEL_HEADER: "indextts",
+        })
+
+    payload = _speech_payload(body, settings.livetalk_tts_model)
     async with _client(settings) as client:
-        audio_id = await _create_audio(client, settings, body)
+        audio = _payload(await client.post("audio/create", json=payload))
+        audio_id = _media_id(audio, "audio_file")
         async with client.stream("GET", "audio/stream", params={"audio_id": audio_id}) as upstream:
             wav = b"".join([chunk async for chunk in _media_chunks(upstream, settings.video_creation_audio_max_bytes)])
     return Response(wav, media_type="audio/wav", headers={
@@ -370,7 +447,7 @@ async def generate_video(
     avatar_id: str = Form(...),
     avatar_name: str = Form(""),
     title: str = Form(""),
-    model: str = Form("musetalk"),
+    model: str | None = Form(None),
     vformat: Literal["mov", "mkv", "mp4"] = Form("mp4"),
     vscript: str = Form(""),
     timeline: str = Form(""),
@@ -381,8 +458,10 @@ async def generate_video(
     project_media: list[UploadFile] | None = File(None),
 ):
     settings = request.app.state.settings
-    if model not in VIDEO_MODELS:
-        raise HTTPException(status_code=400, detail="LiveTalk 口型模型支持 MuseTalk 和 LatentSync。")
+    available_models = _video_models(settings)
+    model = model if model is not None else available_models[0]
+    if model not in available_models:
+        raise HTTPException(status_code=400, detail=f"当前离线视频后端支持的模型：{'、'.join(available_models)}。")
     if audio_file is None:
         raise HTTPException(status_code=400, detail="请先生成或导入音频。")
     if audio_file.size is not None and not 0 < audio_file.size <= settings.video_creation_audio_max_bytes:
@@ -400,7 +479,16 @@ async def generate_video(
             raise HTTPException(status_code=400, detail="时间线帧率仅支持 24、30 或 50 fps。")
     snapshot, media_files = _parse_project(project, project_media or [], settings.export_max_bytes)
 
-    async with _client(settings) as client:
+    use_omnirt = settings.offline_video_backend == "omnirt"
+    if use_omnirt:
+        video_create_url = _omnirt_url(settings, OMNIRT_VIDEO_PATH)
+        video_stream_url = _omnirt_url(settings, f"{OMNIRT_VIDEO_PATH}/stream")
+    else:
+        video_create_url = "video/create"
+        video_stream_url = "video/stream"
+
+    async with AsyncExitStack() as stack:
+        client = await stack.enter_async_context(_client(settings))
         live_avatar_id = await _resolve_avatar(client, settings, avatar_id, avatar_name)
         if snapshot is not None:
             snapshot["avatar"] = {**snapshot["avatar"], "id": live_avatar_id}
@@ -423,14 +511,16 @@ async def generate_video(
         if fps is not None:
             video_request["timeline"] = timeline
             video_request["fps"] = fps
-        video = _payload(await client.post("video/create", json=video_request))
-        video_id = _media_id(video, "video_file")
+        render_client = await stack.enter_async_context(_omnirt_client(settings)) if use_omnirt else client
+        service = "OmniRT" if use_omnirt else "LiveTalk"
+        video = _payload(await render_client.post(video_create_url, json=video_request), service)
+        video_id = _media_id(video, "video_file", service)
 
-        with TemporaryDirectory(prefix="opentalking-livetalk-") as directory:
+        with TemporaryDirectory(prefix="opentalking-offline-video-") as directory:
             path = Path(directory) / f"video.{vformat}"
-            async with client.stream("GET", "video/stream", params={"video_id": video_id}) as upstream:
+            async with render_client.stream("GET", video_stream_url, params={"video_id": video_id}) as upstream:
                 async with await anyio.open_file(path, "wb") as output:
-                    async for chunk in _media_chunks(upstream, settings.export_max_bytes):
+                    async for chunk in _media_chunks(upstream, settings.export_max_bytes, service):
                         await output.write(chunk)
             duration = video.get("duration")
             item = await run_in_threadpool(

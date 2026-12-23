@@ -7,9 +7,23 @@ Video Creation generates a downloadable narrated digital-human video. It differs
 Offline Video Production reads avatars, actions, timbres, and emotion references from `./data/db.sqlite3` on the OpenTalking server. Copy the LiveTalk SQLite file and its referenced media directories to `data/`, preserving their relative paths. Set `OPENTALKING_LIVETALK_SQLITE_PATH` to choose another database location. Posters, previews, and samples are served from local media, with paths resolved relative to the database directory by default. Set `OPENTALKING_LIVETALK_MEDIA_ROOT` to choose a different media root. The catalogs use LiveTalk asset IDs.
 
 Speech and lip-sync video generation use LiveTalk. The OpenTalking API defaults to `http://127.0.0.1:18000`. Set `OPENTALKING_LIVETALK_BASE_URL` for a different address and set `OPENTALKING_LIVETALK_API_TOKEN` on the API server when LiveTalk requires authentication. For older clients that send OpenTalking IDs, set `OPENTALKING_LIVETALK_AVATAR_IDS` when the avatar names differ.
+Offline Video Production uses LiveTalk for speech and lip-sync video generation by default. The OpenTalking API defaults to `http://127.0.0.1:18000`. Set `OPENTALKING_LIVETALK_BASE_URL` for a different address and set `OPENTALKING_LIVETALK_API_TOKEN` on the API server when LiveTalk requires authentication. The workspace uses LiveTalk avatar IDs. For older clients that send OpenTalking IDs, set `OPENTALKING_LIVETALK_AVATAR_IDS` when the avatar names differ.
 
 LiveTalk generates lip-sync video with MuseTalk or LatentSync and saves the result in the OpenTalking asset library. Rendering from an uploaded file requires `POST /digital-human/api/audio/upload` on the LiveTalk server. Reference generation, QuickTalk two-speaker dialogue, and RTMPS publishing continue to use their OpenTalking APIs. The voice play button reads the existing sample from LiveTalk’s `GET /digital-human/api/voice/stream` endpoint. Text-card preview and generation use the speech synthesis endpoint.
 
+
+To run both generation steps on OmniRT, set the following in the **OpenTalking API server** `.env` and restart the API.
+
+```dotenv
+OPENTALKING_OFFLINE_VIDEO_BACKEND=omnirt
+OPENTALKING_OFFLINE_VIDEO_OMNIRT_ENDPOINT=http://127.0.0.1:9000
+# Uncomment when IndexTTS runs on a separate port.
+# OPENTALKING_OFFLINE_VIDEO_OMNIRT_TTS_URL=http://127.0.0.1:9012/v1/text2audio/indextts
+# Set when the OmniRT gateway requires authentication.
+# OMNIRT_API_KEY=
+```
+
+The offline endpoint takes precedence over `OMNIRT_ENDPOINT`. When launching Mock mode or a local realtime model, offline generation can still read the OmniRT endpoint from `.env`. OmniRT mode uses IndexTTS for speech and LatentSync for video. LiveTalk still supplies voice, emotion, avatar, and motion assets, and registers the mixed audio to provide its `audio_id`. Both OmniRT processes need access to the same LiveTalk SQLite database and media directory through `OMNIRT_LIVETALK_SQLITE_PATH` and `OMNIRT_LIVETALK_MEDIA_ROOT`. Register motion assets in LiveTalk before using them in an OmniRT render. Use IndexTTS 2.5 for speech duration adjustment. Set `OPENTALKING_OFFLINE_VIDEO_BACKEND=livetalk` to restore the LiveTalk workflow with MuseTalk and LatentSync.
 
 Open the Offline Video Production workspace (“离线视频制作”) and select an avatar. Click action names in the avatar’s library to append them to the selected video track in sequence. You can also import a local action video.
 

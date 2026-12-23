@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 import yaml
@@ -424,6 +424,10 @@ class Settings(BaseSettings):
     livetalk_admin_secret_key: SecretStr = SecretStr("")
     livetalk_admin_secure_cookie: bool = False
     livetalk_media_root: str = ""
+    offline_video_backend: Literal["livetalk", "omnirt"] = "livetalk"
+    offline_video_omnirt_endpoint: str = ""
+    offline_video_omnirt_tts_url: str = ""
+    offline_video_omnirt_dotenv_endpoint: str = Field(default="", exclude=True, repr=False)
     livetalk_base_url: str = "http://127.0.0.1:18000"
     livetalk_api_token: SecretStr = SecretStr("")
     livetalk_tts_model: str = "indextts2_5"
@@ -777,12 +781,22 @@ class Settings(BaseSettings):
         dotenv_settings,
         file_secret_settings,
     ):
+        def offline_omnirt_dotenv_source() -> dict[str, str]:
+            # Mock and local launchers can blank the process endpoint to disable realtime OmniRT.
+            values = dotenv_settings.env_vars
+            endpoint = (
+                (values.get("opentalking_omnirt_endpoint") or "").strip()
+                or (values.get("omnirt_endpoint") or "").strip()
+            )
+            return {"offline_video_omnirt_dotenv_endpoint": endpoint} if endpoint else {}
+
         return (
             init_settings,
             env_settings,
             dotenv_settings,
             _load_legacy_env_source,
             _load_legacy_dotenv_source,
+            offline_omnirt_dotenv_source,
             _load_yaml_source,
             file_secret_settings,
         )

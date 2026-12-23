@@ -6,6 +6,7 @@ import pytest
 
 import apps.api.main as api_main
 import apps.unified.main as unified_main
+from apps.api.routes import livetalk
 from opentalking.core.config import Settings
 
 
@@ -31,6 +32,9 @@ def test_create_app_accepts_supported_cors_formats(
 
     assert api_app.user_middleware[0].kwargs["allow_origins"] == expected
     assert unified_app.user_middleware[0].kwargs["allow_origins"] == expected
+    for app in (api_app, unified_app):
+        assert livetalk.OFFLINE_AUDIO_ID_HEADER in app.user_middleware[0].kwargs["expose_headers"]
+        assert livetalk.OFFLINE_TTS_MODEL_HEADER in app.user_middleware[0].kwargs["expose_headers"]
 
 
 def test_wav2lip_preload_defaults_on() -> None:
@@ -109,6 +113,47 @@ def test_prefixed_omnirt_endpoint_takes_precedence_over_unprefixed_dotenv(
 
     assert settings.omnirt_endpoint == "http://10.0.0.2:9000"
 
+
+@pytest.mark.parametrize("address_key", ["OMNIRT_ENDPOINT", "OPENTALKING_OMNIRT_ENDPOINT"])
+def test_offline_omnirt_reuses_dotenv_address_when_launcher_clears_global_endpoint(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, address_key: str,
+) -> None:
+    active_env = tmp_path / "deploy.env"
+    active_env.write_text(
+        f"{address_key}=http://video.test:9000/gateway\n"
+        "OPENTALKING_OFFLINE_VIDEO_BACKEND=omnirt\n"
+        "OPENTALKING_OFFLINE_VIDEO_OMNIRT_TTS_URL=http://tts.test:9012/v1/text2audio/indextts\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("OMNIRT_ENDPOINT", "")
+    monkeypatch.setenv("OPENTALKING_OMNIRT_ENDPOINT", "")
+    monkeypatch.delenv("OPENTALKING_OFFLINE_VIDEO_OMNIRT_ENDPOINT", raising=False)
+    monkeypatch.delenv("OPENTALKING_OFFLINE_VIDEO_OMNIRT_TTS_URL", raising=False)
+    settings = Settings(_env_file=active_env)
+
+    assert settings.omnirt_endpoint == ""
+    assert str(livetalk._omnirt_url(settings, livetalk.OMNIRT_VIDEO_PATH)) == (
+        "http://video.test:9000/gateway/v1/audio2video/latentsync"
+    )
+    assert str(livetalk._omnirt_url(settings, livetalk.OMNIRT_TTS_PATH)) == (
+        "http://tts.test:9012/v1/text2audio/indextts"
+    )
+
+
+def test_offline_omnirt_address_override_takes_precedence_over_global_address() -> None:
+    settings = Settings(
+        _env_file=None,
+        omnirt_endpoint="http://realtime.test:9000",
+        offline_video_omnirt_endpoint="http://offline.test:9000",
+        offline_video_omnirt_tts_url="",
+    )
+
+    assert str(livetalk._omnirt_url(settings, livetalk.OMNIRT_VIDEO_PATH)) == (
+        "http://offline.test:9000/v1/audio2video/latentsync"
+    )
+    assert str(livetalk._omnirt_url(settings, livetalk.OMNIRT_TTS_PATH)) == (
+        "http://offline.test:9000/v1/text2audio/indextts"
+    )
 
 
 def test_export_settings_defaults_and_env_overrides(monkeypatch) -> None:

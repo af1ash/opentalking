@@ -562,7 +562,9 @@ export function VideoCreationWorkspace({
   const [liveTalkVoices, setLiveTalkVoices] = useState<LiveTalkVoice[]>([]);
   const [liveTalkVoiceId, setLiveTalkVoiceId] = useState(savedProject?.voiceId ?? "");
   const [liveTalkVoiceError, setLiveTalkVoiceError] = useState("");
+  const [offlineVideoModels, setOfflineVideoModels] = useState(LIVETALK_VIDEO_MODELS);
   const [liveTalkModel, setLiveTalkModel] = useState<LiveTalkModel>(savedProject?.model ?? "latentsync");
+  const offlineVideoModel = offlineVideoModels.includes(liveTalkModel) ? liveTalkModel : offlineVideoModels[0];
   const [liveTalkVideoFormat, setLiveTalkVideoFormat] = useState<LiveTalkVideoFormat>(
     () => LIVETALK_VIDEO_FORMATS.find((format) => format === savedProject?.output.format) ?? "mp4",
   );
@@ -895,8 +897,11 @@ export function VideoCreationWorkspace({
     const controller = new AbortController();
     async function load() {
       try {
-        const catalog = await getLiveTalkAvatars(controller.signal);
-        if (!controller.signal.aborted) setLiveTalkAvatars(catalog);
+        const { avatars, videoModels } = await getLiveTalkAvatars(controller.signal);
+        if (!controller.signal.aborted) {
+          setLiveTalkAvatars(avatars);
+          setOfflineVideoModels(videoModels);
+        }
       } catch (error) {
         if (!controller.signal.aborted) setLiveTalkAvatarError(error instanceof Error ? error.message : "无法加载 LiveTalk 形象。");
       } finally {
@@ -1243,10 +1248,10 @@ export function VideoCreationWorkspace({
       const [mix, archive] = await Promise.all([renderTimelineAudio(audioClips), archiveProjectTimeline(editor)]);
       const { id, name, width, height } = liveTalkAvatar;
       const item = await createLiveTalkVideo({
-        avatarId: id, avatarName: name, title, model: liveTalkModel, videoFormat: liveTalkVideoFormat, timeline: timelineJson,
+        avatarId: id, avatarName: name, title, model: offlineVideoModel, videoFormat: liveTalkVideoFormat, timeline: timelineJson,
         ...mix, voiceId: selectedLiveTalkVoiceId,
         project: {
-          version: 1, title, avatar: { id, name, width, height }, voiceId: selectedLiveTalkVoiceId, model: liveTalkModel,
+          version: 1, title, avatar: { id, name, width, height }, voiceId: selectedLiveTalkVoiceId, model: offlineVideoModel,
           output: {
             aspectRatio: videoOutputAspect, resolution: selectedOutputResolution, fps: timelineFps, format: liveTalkVideoFormat,
           },
@@ -1465,11 +1470,11 @@ export function VideoCreationWorkspace({
     <label className={timelineMode ? "timeline-model-picker" : "block text-sm font-medium text-slate-700"}>
       生成模型
       <select aria-label="生成模型"
-        value={timelineMode ? liveTalkModel : isReferenceVideoMode ? "flashtalk" : effectiveModel}
+        value={timelineMode ? offlineVideoModel : isReferenceVideoMode ? "flashtalk" : effectiveModel}
         onChange={(event) => timelineMode ? setLiveTalkModel(event.target.value as LiveTalkModel) : setModel(event.target.value)}
         disabled={timelineMode ? generating : isReferenceVideoMode || videoCreationState.modelLocked}
         className={timelineMode ? "timeline-button" : "mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm disabled:bg-slate-100"}>
-        {(timelineMode ? LIVETALK_VIDEO_MODELS : videoCreationModelOptions).map((item) => {
+        {(timelineMode ? offlineVideoModels : videoCreationModelOptions).map((item) => {
           const available = timelineMode || videoCreationState.modelLocked || item === "latentsync" || models.includes(item);
           return <option key={item} value={item} disabled={!available}>{modelLabel(item)}{available ? "" : "（不可用）"}</option>;
         })}

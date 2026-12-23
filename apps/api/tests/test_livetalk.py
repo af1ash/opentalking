@@ -45,6 +45,7 @@ def _api(monkeypatch, tmp_path, handler, *, media_root=''):
         video_creation_audio_max_bytes=4096,
         export_max_bytes=4096,
     )
+    app.state.settings = SimpleNamespace(**(settings | overrides))
     app.include_router(livetalk.router)
     app.include_router(exports.router)
     return TestClient(app)
@@ -441,3 +442,111 @@ def test_missing_and_outside_media_are_not_served(monkeypatch, tmp_path):
         for avatar_id in (AVATAR_ID, VIDEO_ID):
             for endpoint in ("preview", "poster"):
                 assert api.get(f"{ROUTE}/avatars/{avatar_id}/{endpoint}").status_code == 404
+    assert seen[-1] == "framesequence/stream"
+
+
+@pytest.mark.parametrize("split_tts", [False, True])
+def test_offline_omnirt_synthesizes_wav_then_renders_registered_mix(monkeypatch, tmp_path, split_tts):
+    from io import BytesIO
+    from uuid import UUID
+    import wave
+
+    buffer = BytesIO()
+    with wave.open(buffer, "wb") as speech:
+        speech.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+        speech.writeframes(b"\x00\x01" * 160)
+    wav = buffer.getvalue()
+
+    seen = []
+    tts_host = "tts.test" if split_tts else "omnirt.test"
+    tts_path = "/v1/text2audio/indextts" if split_tts else "/gateway/v1/text2audio/indextts"
+    timeline = json.dumps({"version": 1, "fps": 30, "duration": 1.25, "clips": []})
+    vscript = json.dumps([{"id": AVATAR_ID, "startTime": 0, "duration": 1}])
+    video_prefix = "/gateway/v1/audio2video/latentsync"
+    video_content = b"rendered-video"
+
+    def upstream(req):
+        host, route = req.url.host, req.url.path
+        seen.append((host, route))
+        if host == "livetalk.test":
+            assert req.headers["authorization"] == "Token test-token"
+            if route == "/digital-human/api/avatar/retrieve":
+                return httpx.Response(200, json={"data": {"avatars": [{"id": AVATAR_ID, "name": "主播"}]}})
+            assert route == "/digital-human/api/audio/upload"
+            assert wav in req.content
+            return httpx.Response(200, json={"data": {"id": AUDIO_ID, "audio_file": "/mixed.wav"}})
+
+        assert req.headers["authorization"] == "Bearer omnirt-key"
+        if route == tts_path:
+            assert host == tts_host and req.method == "POST"
+            assert req.url.params["outformat"] == "raw"
+            assert json.loads(req.content) == {
+                "message": "测试", "model_name": "indextts", "voice_id": VOICE_ID, "duration_factor": 0.8,
+                "emo_alpha": 0.4, "emo_prompt_id": EMOTION_ID,
+            }
+            return httpx.Response(200, content=wav, headers={"content-type": "audio/wav"})
+
+        assert host == "omnirt.test"
+        if route == video_prefix:
+            assert json.loads(req.content) == {
+                "avatar_id": AVATAR_ID, "audio_id": AUDIO_ID, "model_name": "latentsync",
+                "vformat": "mov", "timeline": timeline, "fps": 30, "vscript": vscript,
+            }
+            return httpx.Response(200, json={"status": "success", "data": {
+                "id": VIDEO_ID, "video_file": f"/v1/audio2video/latentsync/stream?video_id={VIDEO_ID}", "duration": 1.25,
+            }})
+        assert route == f"{video_prefix}/stream" and req.method == "GET"
+        assert req.url.params["video_id"] == VIDEO_ID
+        return httpx.Response(200, content=video_content, headers={"content-type": "video/quicktime"})
+
+    with _api(
+        monkeypatch, tmp_path, upstream, offline_video_backend="omnirt",
+        omnirt_endpoint="http://omnirt.test/gateway", omnirt_api_key="omnirt-key",
+        offline_video_omnirt_tts_url=f"http://{tts_host}{tts_path}" if split_tts else "",
+    ) as api:
+        catalog = api.get(f"{ROUTE}/avatars")
+        assert catalog.json()["video_models"] == ["latentsync"]
+        assert catalog.json()["items"][0]["id"] == AVATAR_ID
+        speech = api.post(f"{ROUTE}/audio", json={
+            "text": " 测试 ", "voice_id": VOICE_ID, "duration_factor": 0.8, "emo_alpha": 0.4, "emo_prompt_id": EMOTION_ID,
+        })
+        assert speech.status_code == 200, speech.text
+        assert speech.headers["content-type"] == "audio/wav"
+        assert speech.headers["X-Offline-TTS-Model"] == "indextts"
+        assert UUID(speech.headers["X-Offline-Audio-Id"]).version == 4
+        assert speech.content == wav
+        assert api.post(f"{ROUTE}/video", data={"avatar_id": AVATAR_ID, "model": "musetalk"}).status_code == 400
+
+        generated = api.post(
+            f"{ROUTE}/video",
+            data={"avatar_id": AVATAR_ID, "timeline": timeline, "vscript": vscript, "vformat": "mov"},
+            files={"audio_file": ("mixed.wav", speech.content, "audio/wav")},
+        )
+        assert generated.status_code == 200, generated.text
+        item = generated.json()
+        assert item["model"] == "latentsync"
+        assert item["duration_sec"] == 1.25
+        assert item["mime_type"] == "video/quicktime"
+        assert api.get(item["download_url"]).content == video_content
+
+    assert seen == [
+        ("livetalk.test", "/digital-human/api/avatar/retrieve"),
+        (tts_host, tts_path),
+        ("livetalk.test", "/digital-human/api/avatar/retrieve"),
+        ("livetalk.test", "/digital-human/api/audio/upload"),
+        ("omnirt.test", video_prefix),
+        ("omnirt.test", f"{video_prefix}/stream"),
+    ]
+
+
+def test_omnirt_invalid_wav_does_not_fall_back_to_livetalk(monkeypatch, tmp_path):
+    def upstream(req):
+        assert req.url.host == "omnirt.test"
+        return httpx.Response(200, content=b"RIFF\x04\x00\x00\x00WAVE", headers={"content-type": "audio/wav"})
+
+    with _api(
+        monkeypatch, tmp_path, upstream, offline_video_backend="omnirt", omnirt_endpoint="http://omnirt.test",
+    ) as api:
+        audio = api.post(f"{ROUTE}/audio", json={"text": "测试", "voice_id": VOICE_ID})
+    assert audio.status_code == 502
+    assert "OmniRT IndexTTS" in audio.json()["detail"]

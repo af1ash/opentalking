@@ -17,9 +17,14 @@ export const LIVETALK_VIDEO_MODELS: LiveTalkModel[] = ["musetalk", "latentsync"]
 export const LIVETALK_VIDEO_FORMATS = ["mov", "mkv", "mp4"] as const;
 export type LiveTalkVideoFormat = (typeof LIVETALK_VIDEO_FORMATS)[number];
 
-export async function getLiveTalkAvatars(signal: AbortSignal): Promise<LiveTalkAvatar[]> {
-  const { items } = await apiGet<{ items: LiveTalkAvatar[] }>(`${route}/avatars`, { signal });
-  return items.map((item) => ({ ...item, poster_url: item.poster_url ? buildApiUrl(item.poster_url) : null }));
+export async function getLiveTalkAvatars(signal: AbortSignal) {
+  const { items, video_models } = await apiGet<{ items: LiveTalkAvatar[]; video_models?: LiveTalkModel[] }>(
+    `${route}/avatars`, { signal },
+  );
+  return {
+    avatars: items.map((item) => ({ ...item, poster_url: item.poster_url ? buildApiUrl(item.poster_url) : null })),
+    videoModels: video_models?.length ? video_models : LIVETALK_VIDEO_MODELS,
+  };
 }
 
 export async function getLiveTalkActions(avatarId: string, signal: AbortSignal): Promise<LiveTalkAction[]> {
@@ -49,9 +54,9 @@ export type LiveTalkSpeechSettings = {
 export async function synthesizeLiveTalkAudio(text: string, voiceId: string, settings: LiveTalkSpeechSettings): Promise<LiveTalkAudio> {
   const params = { ...settings, emo_prompt_id: settings.emo_prompt_id || undefined };
   const response = await apiPostResponse(`${route}/audio`, { text, voice_id: voiceId, ...params });
-  const audioId = response.headers.get("X-LiveTalk-Audio-Id");
-  const modelName = response.headers.get("X-LiveTalk-TTS-Model");
-  if (!audioId || !modelName) throw new Error("LiveTalk 音频响应缺少素材记录。");
+  const audioId = response.headers.get("X-Offline-Audio-Id") ?? response.headers.get("X-LiveTalk-Audio-Id");
+  const modelName = response.headers.get("X-Offline-TTS-Model") ?? response.headers.get("X-LiveTalk-TTS-Model");
+  if (!audioId || !modelName) throw new Error("离线音频响应缺少素材记录。");
   const blob = await response.blob();
   return {
     blob,
