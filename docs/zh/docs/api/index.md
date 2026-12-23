@@ -45,18 +45,18 @@ multipart 上传（`multipart/form-data`）。
 
 透明动作封面的 `X-Preview-Alpha-Mode` 响应头为 `straight`。封面和浏览器播放预览均直接使用左侧 RGB 和右侧灰度 alpha。
 
-`POST /offline-video/livetalk/video` 接收 multipart 表单中的 WAV 文件 `audio_file`、时间线 JSON 字符串 `timeline` 和可选的动作脚本数组字符串 `vscript`。OpenTalking 将两个文本字段独立转发给 LiveTalk 的 `POST /digital-human/api/video/create`。LiveTalk 分别保存这两个字段，继续使用 `vscript` 编排动作。
+`POST /offline-video/livetalk/video` 接收 multipart 表单中的 WAV 文件 `audio_file`、时间线 JSON 字符串 `timeline` 和可选的动作脚本数组字符串 `vscript`。OpenTalking 将两个文本字段独立转发给配置的渲染后端。默认调用 LiveTalk 的 `POST /digital-human/api/video/create`。设置 `OPENTALKING_OFFLINE_VIDEO_BACKEND=omnirt` 后，调用 OmniRT 的 `POST /v1/audio2video/latentsync`，有时间线时以 `timeline` 为准。
 
-表单字段 `vformat` 接受 `mov`、`mkv` 或 `mp4`，默认 `mp4`。OpenTalking 将它作为 `vformat` 转发给 LiveTalk，并按所选格式保存和下载成片。
+表单字段 `vformat` 接受 `mov`、`mkv` 或 `mp4`，默认 `mp4`。OpenTalking 将它作为 `vformat` 转发给渲染服务，并按所选格式保存和下载成片。
 
-时间线对象包含 `version: 1`、`time_unit: "seconds"`、帧率 `fps`、总时长 `duration` 和有序片段数组 `clips`。`fps` 支持 24、30 和 50，默认 24，并用于 LiveTalk 的导出帧率。
+时间线对象包含 `version: 1`、`time_unit: "seconds"`、帧率 `fps`、总时长 `duration` 和有序片段数组 `clips`。`fps` 支持 24、30 和 50，默认 24，并用作导出帧率。
 顶层的 `resolution` 记录所选输出的像素宽高 `width` 和 `height`，`aspect_ratio` 记录所选画幅比例，例如 `"9:16"`。
 
 - 片段的 `id` 标识单次使用，`kind` 区分 `video` 和 `audio`。轨道 `track` 从 0 开始，两条视频轨分别为 0 和 1，音频轨为 2。重叠时使用轨道号较高的视频，同轨取数组中靠后的片段。
 - `start` 和 `duration` 描述片段在时间线上的位置和长度。`source_start` 与 `source_end` 是裁剪后的源区间，`playback_rate` 是相对源素材的播放倍速。源出点等于源入点加上时间线时长乘以倍速。
-- `source` 提供源素材的 `id`、`origin`、`name` 和原始 `duration`。动作和生成配音使用 LiveTalk UUID，已生成的视频使用 OpenTalking 导出 ID，本地素材使用时间线内的引用。生成配音的 `source` 还包含 `audio_id`、`voice_id`、`model_name` 和 `mime_type`，`narration_id` 将片段关联到文本卡片。
+- `source` 提供源素材的 `id`、`origin`、`name` 和原始 `duration`。动作使用 LiveTalk UUID，生成配音使用所选后端模式返回的素材 UUID，已生成的视频使用 OpenTalking 导出 ID，本地素材使用时间线内的引用。生成配音的 `source` 还包含 `audio_id`、`voice_id`、`model_name` 和 `mime_type`，`narration_id` 将片段关联到文本卡片。
 
-`POST /offline-video/livetalk/audio` 返回 WAV，响应头 `X-LiveTalk-Audio-Id` 和 `X-LiveTalk-TTS-Model` 提供生成的音频 UUID 和合成模型。
+`POST /offline-video/livetalk/audio` 返回 WAV，响应头 `X-LiveTalk-Audio-Id` 和 `X-LiveTalk-TTS-Model` 提供 LiveTalk 生成的音频 UUID 和合成模型。OmniRT 模式调用 `POST /v1/text2audio/indextts`，使用 `X-Offline-Audio-Id`（OpenTalking 生成的时间线素材 UUID）和 `X-Offline-TTS-Model`。
 
 音频请求接受 `duration_factor`（0.5–2.0，默认 1.0）、`emo_alpha`（0–1.0，默认 1.0）和可选的 `emo_prompt_id`（默认空）。`GET /offline-video/livetalk/voices?material_type=emotion` 转发 LiveTalk 的 `voice/retrieve`，返回的情绪素材 ID 用于 `emo_prompt_id`。生成配音的时间线 `source` 会记录此次合成的参数。
 

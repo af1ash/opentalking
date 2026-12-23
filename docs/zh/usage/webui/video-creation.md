@@ -6,10 +6,23 @@
 
 ## 离线视频制作
 
-离线视频制作的口播音色、音频生成和口型视频生成使用 LiveTalk。OpenTalking 服务端默认连接 `http://127.0.0.1:18000`，可通过 `OPENTALKING_LIVETALK_BASE_URL` 指定地址。如 LiveTalk 开启接口鉴权，在服务端设置 `OPENTALKING_LIVETALK_API_TOKEN`。离线视频制作直接使用 LiveTalk 形象 ID。旧客户端提交 OpenTalking 形象 ID 时，可通过 `OPENTALKING_LIVETALK_AVATAR_IDS` 配置映射，或按唯一同名匹配。
+离线视频制作默认由 LiveTalk 生成配音和口型视频。OpenTalking 服务端默认连接 `http://127.0.0.1:18000`，可通过 `OPENTALKING_LIVETALK_BASE_URL` 指定地址。如 LiveTalk 开启接口鉴权，在服务端设置 `OPENTALKING_LIVETALK_API_TOKEN`。离线视频制作直接使用 LiveTalk 形象 ID。旧客户端提交 OpenTalking 形象 ID 时，可通过 `OPENTALKING_LIVETALK_AVATAR_IDS` 配置映射，或按唯一同名匹配。
 
-LiveTalk 口型视频支持 MuseTalk 和 LatentSync，并保存到 OpenTalking 资产库。以本地音频生成视频时，LiveTalk 服务需包含 `POST /digital-human/api/audio/upload`。参考视频、QuickTalk 双人对话和 RTMPS 发布沿用 OpenTalking 的对应接口。音色旁的播放按钮通过 LiveTalk 的 `GET /digital-human/api/voice/stream` 播放已有样本。文本卡片的试听和生成使用配音接口。
+LiveTalk 口型视频支持 MuseTalk 和 LatentSync，并保存到 OpenTalking 资产库。提交成片时，LiveTalk 服务需包含 `POST /digital-human/api/audio/upload`。参考视频、QuickTalk 双人对话和 RTMPS 发布沿用 OpenTalking 的对应接口。音色旁的播放按钮通过 LiveTalk 的 `GET /digital-human/api/voice/stream` 播放已有样本。文本卡片的试听和生成使用配音接口。
 
+
+要将两种生成任务切换到 OmniRT，在 **OpenTalking API 服务**的 `.env` 中设置以下变量并重启服务。
+
+```dotenv
+OPENTALKING_OFFLINE_VIDEO_BACKEND=omnirt
+OMNIRT_ENDPOINT=http://127.0.0.1:9000
+# IndexTTS 通过独立端口运行时取消下一行注释
+# OPENTALKING_OFFLINE_VIDEO_OMNIRT_TTS_URL=http://127.0.0.1:9012/v1/text2audio/indextts
+# OmniRT 已启用 API Key 时设置
+# OMNIRT_API_KEY=
+```
+
+OmniRT 模式下，配音使用 IndexTTS，成片使用 LatentSync。音色、情绪、形象和动作目录继续使用 LiveTalk。时间线混音仍上传到 LiveTalk 以取得 `audio_id`，因此两个 OmniRT 进程都需能读取同一套 LiveTalk SQLite 和媒体目录（`OMNIRT_LIVETALK_SQLITE_PATH`、`OMNIRT_LIVETALK_MEDIA_ROOT`）。用于成片的动作素材需在 LiveTalk 中登记。需要调整语速时，IndexTTS 服务须加载 2.5。把 `OPENTALKING_OFFLINE_VIDEO_BACKEND` 改回 `livetalk` 即可恢复旧流程，包括 MuseTalk。
 
 打开顶部的「离线视频制作」，选择数字人形象。点击「形象动作素材」中的动作名称，片段会依次追加到目标视频轨。也可以导入本地动作视频。
 
@@ -135,7 +148,7 @@ LiveTalk 口型视频支持 MuseTalk 和 LatentSync，并保存到 OpenTalking �
 - 使用缩放滑杆放大时间线；开启吸附后，移动片段会吸附到播放头或同轨片段边缘，按住 `Shift` 拖动可临时关闭吸附。
 - 在时间线标尺左侧可选择 24、30 或 50 fps，默认 24 fps。切换帧率会更新编辑步长和导出帧率，片段仍按原有时间位置排列。方向键按一帧微调，`Shift` 加方向键按一秒微调，`Delete` 删除，`Ctrl/⌘ Z` 撤销，`Ctrl/⌘ Shift Z` 重做。一次拖动只产生一条撤销记录。
 
-重叠时，视频 2 覆盖视频 1。视频原声静音，音频轨道独立播放。更换形象会清空当前时间线和已选素材。点击「生成与保存」会把当前编辑快照作为 [`timeline`](../../docs/api/index.md#离线视频时间线) 随混合音频发送给 LiveTalk。输出仍是根据音轨生成的口型视频。媒体格式需要浏览器支持。
+重叠时，视频 2 覆盖视频 1。视频原声静音，音频轨道独立播放。更换形象会清空当前时间线和已选素材。点击「生成与保存」会把当前编辑快照作为 [`timeline`](../../docs/api/index.md#离线视频时间线) 连同混合音频提交给 OpenTalking，再由配置的生成后端渲染。输出仍是根据音轨生成的口型视频。媒体格式需要浏览器支持。
 
 形象和动作目录分别来自 LiveTalk 的 `GET /digital-human/api/avatar/retrieve` 和 `GET /digital-human/api/framesequence/retrieve?avatar_id=<UUID>&isstatic=false`。卡片先显示静态封面，点击动作封面才请求播放视频。添加动作时优先复用列表里的时长，缺少时长才读取视频元数据。封面和视频均由 OpenTalking 转发。
 

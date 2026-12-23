@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 import yaml
@@ -419,6 +419,8 @@ class Settings(BaseSettings):
     streaming_test_auth_bypass: bool = False
     streaming_snapshot_ttl_sec: int = 3600
     exports_dir: str = "./data/exports"
+    offline_video_backend: Literal["livetalk", "omnirt"] = "livetalk"
+    offline_video_omnirt_tts_url: str = ""
     livetalk_base_url: str = "http://127.0.0.1:18000"
     livetalk_api_token: SecretStr = SecretStr("")
     livetalk_tts_model: str = "indextts2_5"
