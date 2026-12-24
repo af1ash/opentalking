@@ -11,7 +11,7 @@ from wtforms import SelectField
 from apps.api.core.config import Settings
 
 from .database import create_livetalk_engine
-from .models import Avatar, FrameSequence, Voice
+from .models import Audio, Avatar, FrameSequence, Video, Voice
 
 
 def _check_admin_origin(request: Request) -> None:
@@ -173,9 +173,99 @@ def _register_views(admin: Admin) -> None:
             "source_type": {"choices": [("system", "System"), ("user", "User")]},
         }
 
+    class AudioView(_AssetView, model=Audio):
+        name = "Audio"
+        name_plural = "Audio records"
+        column_labels = {Audio.audio_file: "Audio file path", Audio.srts_file: "Subtitle file path"}
+        column_list = [Audio.id, Audio.model_name, Audio.message, Audio.process_status, Audio.created_time]
+        column_searchable_list = [Audio.model_name, Audio.message]
+        column_filters = [
+            OperationColumnFilter(Audio.status),
+            AllUniqueStringValuesFilter(Audio.process_status),
+        ]
+        column_details_list = [
+            *column_list,
+            Audio.voice_id,
+            Audio.emotion_id,
+            Audio.emo_alpha,
+            Audio.duration_factor,
+            Audio.audio_file,
+            Audio.srts_file,
+            Audio.status,
+            Audio.storage,
+            Audio.update_time,
+        ]
+        column_default_sort = [(Audio.created_time, True), (Audio.id, False)]
+        form_columns = [
+            Audio.model_name,
+            Audio.message,
+            Audio.voice,
+            Audio.emotion,
+            Audio.emo_alpha,
+            Audio.duration_factor,
+            Audio.audio_file,
+            Audio.srts_file,
+            Audio.storage,
+            Audio.status,
+            Audio.process_status,
+        ]
+        form_ajax_refs = {
+            "voice": {"fields": ["name"], "where": (Voice.material_type == "timbre", Voice.status == 1)},
+            "emotion": {"fields": ["name"], "where": (Voice.material_type == "emotion", Voice.status == 1)},
+        }
+
+    class VideoView(_AssetView, model=Video):
+        name = "Video"
+        name_plural = "Videos"
+        column_labels = {
+            Video.audio_file: "Audio record",
+            Video.video_file: "Video file path",
+            Video.image_seq: "Image sequence path",
+        }
+        column_list = [
+            Video.id, Video.avatar_id, Video.model_name, Video.video_format,
+            Video.process_status, Video.created_time,
+        ]
+        column_searchable_list = [Video.model_name]
+        column_filters = [
+            OperationColumnFilter(Video.status),
+            AllUniqueStringValuesFilter(Video.process_status),
+            AllUniqueStringValuesFilter(Video.video_format),
+        ]
+        column_details_list = [
+            *column_list,
+            Video.audio_file_id,
+            Video.video_file,
+            Video.video_script,
+            Video.timeline,
+            Video.status,
+            Video.storage,
+            Video.update_time,
+        ]
+        column_default_sort = [(Video.created_time, True), (Video.id, False)]
+        form_columns = [
+            Video.avatar,
+            Video.audio_file,
+            Video.model_name,
+            Video.video_format,
+            Video.video_file,
+            Video.video_script,
+            Video.timeline,
+            Video.disable_mouse,
+            Video.background,
+            Video.seq_format,
+            Video.image_seq,
+            Video.storage,
+            Video.status,
+            Video.process_status,
+        ]
+        form_ajax_refs = {"audio_file": {"fields": ["audio_file", "message", "model_name"]}}
+
     admin.add_view(AvatarView)
     admin.add_view(FrameSequenceView)
     admin.add_view(VoiceView)
+    admin.add_view(AudioView)
+    admin.add_view(VideoView)
 
 
 def mount_livetalk_admin(app: FastAPI, settings: Settings) -> None:

@@ -148,6 +148,9 @@ class Voice(_MediaRecord, Base):
     text: Mapped[str | None] = mapped_column(Text)
     wav_file: Mapped[str | None] = mapped_column(String(100))
 
+    def __str__(self) -> str:
+        return self.name
+
 
 class Audio(_ProcessedMediaRecord, Base):
     __tablename__ = "digital_human_audio"
@@ -167,6 +170,9 @@ class Audio(_ProcessedMediaRecord, Base):
 
     voice: Mapped[Voice | None] = relationship(foreign_keys=[voice_id])
     emotion: Mapped[Voice | None] = relationship(foreign_keys=[emotion_id])
+
+    def __str__(self) -> str:
+        return f"{self.audio_file or self.model_name} ({self.id})"
 
 
 class Video(_ProcessedMediaRecord, Base):
