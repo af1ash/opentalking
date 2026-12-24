@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .database import create_livetalk_engine
-from .models import Avatar, FrameSequence, Voice
+from .models import Audio, Avatar, FrameSequence, Video, Voice
 
 
 class Catalog:
@@ -56,6 +56,26 @@ class Catalog:
             Voice.id == voice_id, Voice.status == 1, Voice.material_type == "timbre"
         )
         return self._session.scalar(query)
+
+    def audios(self, *, limit: int, offset: int) -> Sequence[Audio]:
+        query = (
+            select(Audio).where(Audio.status == 1).order_by(Audio.created_time.desc(), Audio.id)
+            .limit(limit).offset(offset)
+        )
+        return self._session.scalars(query).all()
+
+    def audio(self, audio_id: UUID) -> Audio | None:
+        return self._session.scalar(select(Audio).where(Audio.id == audio_id, Audio.status == 1))
+
+    def videos(self, *, limit: int, offset: int) -> Sequence[Video]:
+        query = (
+            select(Video).where(Video.status == 1).order_by(Video.created_time.desc(), Video.id)
+            .limit(limit).offset(offset)
+        )
+        return self._session.scalars(query).all()
+
+    def video(self, video_id: UUID) -> Video | None:
+        return self._session.scalar(select(Video).where(Video.id == video_id, Video.status == 1))
 
 
 @contextmanager

@@ -14,10 +14,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
 from pydantic import SecretStr
-from sqlalchemy import URL, create_engine
+from sqlalchemy import URL, create_engine, select
 from sqlalchemy.orm import Session
 
-from apps.api.database.livetalk.models import Avatar, Base, FrameSequence, Voice
+from apps.api.database.livetalk import create_livetalk_engine
+from apps.api.database.livetalk.models import Audio, Avatar, Base, FrameSequence, Video, Voice
 from apps.api.routes import exports, livetalk
 
 VOICE_ID = "00000000-0000-0000-0000-000000000001"
@@ -181,7 +182,10 @@ def test_video_uses_livetalk_audio_id_and_saves_local_export(
         assert "请先生成或导入音频" in no_audio.json()["detail"]
         assert not seen
 
-        generated = api.post(f"{ROUTE}/video", data=form, files={"audio_file": ("source.wav", b"test-wav", "audio/wav")})
+        generated = api.post(
+            f"{ROUTE}/video", params={"source": "livetalk"}, data=form,
+            files={"audio_file": ("source.wav", b"test-wav", "audio/wav")},
+        )
         assert generated.status_code == 200, generated.text
         item = generated.json()
         assert item["avatar_id"] == "local-avatar"
@@ -247,7 +251,7 @@ def test_export_project_restores_settings_and_the_original_audio(monkeypatch, tm
     }
     mix = ("audio_file", ("mixed.wav", b"mixed", "audio/wav"))
     source = ("project_media", ("0", b"original", "audio/wav"))
-    with _api(monkeypatch, tmp_path, upstream) as api:
+    with _api(monkeypatch, tmp_path, upstream, offline_video_catalog_source="livetalk") as api:
         missing = api.post(f"{ROUTE}/video", data=form, files=[mix])
         assert missing.status_code == 400
         assert requests == []
@@ -557,6 +561,113 @@ def test_omnirt_invalid_wav_does_not_fall_back_to_livetalk(monkeypatch, tmp_path
         audio = api.post(f"{ROUTE}/audio", json={"text": "测试", "voice_id": VOICE_ID})
     assert audio.status_code == 502
     assert "OmniRT IndexTTS" in audio.json()["detail"]
+
+
+@pytest.mark.parametrize("backend", ["omnirt", "livetalk"])
+def test_local_video_registers_and_reads_the_mix_without_livetalk_upload(monkeypatch, tmp_path, backend):
+    _seed_catalog(tmp_path, Avatar(id=UUID(AVATAR_ID)), Voice(id=UUID(VOICE_ID), name="音色"))
+    media_root = tmp_path / "media"
+    database = tmp_path / "db.sqlite3"
+    engine = create_livetalk_engine(database)
+    video_path = f"videos/{VIDEO_ID}/existing.mov"
+    timeline = json.dumps({"version": 1, "fps": 30, "clips": []})
+    requests = []
+    create_path = "/v1/audio2video/latentsync" if backend == "omnirt" else "/digital-human/api/video/create"
+    stream_path = "/v1/audio2video/latentsync/stream" if backend == "omnirt" else "/digital-human/api/video/stream"
+
+    def upstream(req):
+        requests.append(req.url.path)
+        if req.url.path == create_path:
+            assert req.url.host == ("omnirt.test" if backend == "omnirt" else "livetalk.test")
+            payload = json.loads(req.content)
+            audio_id = UUID(payload["audio_id"])
+            assert payload == {
+                "audio_id": str(audio_id), "avatar_id": AVATAR_ID, "model_name": "latentsync",
+                "vformat": "mov", "timeline": timeline, "fps": 30,
+            }
+            with Session(engine) as session, session.begin():
+                audio = session.get(Audio, audio_id)
+                assert audio.voice_id == UUID(VOICE_ID)
+                assert audio.model_name == "upload" and audio.message == "时间线混音"
+                assert (media_root / audio.audio_file).read_bytes() == b"mixed-wav"
+                if backend == "livetalk":
+                    path = media_root / video_path
+                    path.parent.mkdir(parents=True)
+                    path.write_bytes(b"rendered-video")
+                    session.add(Video(
+                        id=UUID(VIDEO_ID), avatar_id=UUID(AVATAR_ID), audio_file_id=audio_id,
+                        video_format="mov", model_name="latentsync", timeline=timeline,
+                        video_file=video_path, process_status="success",
+                    ))
+            return httpx.Response(200, json={"data": {"id": VIDEO_ID, "video_file": video_path, "duration": 1}})
+        assert req.url.path == stream_path and req.url.params["video_id"] == VIDEO_ID
+        return httpx.Response(200, content=b"rendered-video", headers={"content-type": "video/quicktime"})
+
+    with _api(
+        monkeypatch, tmp_path, upstream, offline_video_backend=backend,
+        offline_video_catalog_source="livetalk" if backend == "livetalk" else "local",
+        offline_video_omnirt_endpoint="http://omnirt.test", media_root=str(media_root),
+        livetalk_base_url="" if backend == "omnirt" else "http://livetalk.test",
+    ) as api:
+        response = api.post(
+            f"{ROUTE}/video", params={"source": "local"} if backend == "livetalk" else None,
+            data={"avatar_id": AVATAR_ID, "voice": VOICE_ID, "timeline": timeline,
+                  "model": "latentsync", "vformat": "mov", "message": "时间线混音"},
+            files={"audio_file": ("mixed.wav", b"mixed-wav", "audio/wav")},
+        )
+        assert response.status_code == 200, response.text
+        export = response.json()
+        assert export["video_id"] == VIDEO_ID
+        audio, = api.get(f"{ROUTE}/audios").json()["items"]
+        assert audio["id"] == export["audio_id"] and audio["voice_id"] == VOICE_ID
+        ranged = api.get(audio["media_url"], headers={"Range": "bytes=0-4"})
+        assert ranged.status_code == 206 and ranged.content == b"mixed"
+        video, = api.get(f"{ROUTE}/videos").json()["items"]
+        assert video["id"] == VIDEO_ID and video["audio_id"] == audio["id"]
+        assert video["timeline"] == timeline and video["process_status"] == "success"
+        assert api.get(video["media_url"]).content == b"rendered-video"
+        assert api.get(export["download_url"]).content == b"rendered-video"
+
+    with Session(engine) as session:
+        video, = session.scalars(select(Video)).all()
+        if backend == "livetalk":
+            assert video.video_file == video_path
+        assert (media_root / video.video_file).read_bytes() == b"rendered-video"
+    engine.dispose()
+    assert requests == [create_path, stream_path]
+
+
+def test_local_video_cleans_incomplete_export_when_video_insert_fails(monkeypatch, tmp_path):
+    _seed_catalog(tmp_path, Avatar(id=UUID(AVATAR_ID)))
+    media_root = tmp_path / "media"
+    engine = create_livetalk_engine(tmp_path / "db.sqlite3")
+    with engine.begin() as connection:
+        connection.exec_driver_sql("""
+            CREATE TRIGGER deny_video_insert BEFORE INSERT ON digital_human_video
+            BEGIN SELECT RAISE(ABORT, 'write failure'); END
+        """)
+    engine.dispose()
+
+    def upstream(req):
+        assert req.url.host == "omnirt.test"
+        if req.method == "POST":
+            return httpx.Response(200, json={"id": VIDEO_ID, "video_file": "/rendered.mp4"})
+        return httpx.Response(200, content=b"video", headers={"content-type": "video/mp4"})
+
+    with _api(
+        monkeypatch, tmp_path, upstream, offline_video_backend="omnirt",
+        offline_video_omnirt_endpoint="http://omnirt.test", media_root=str(media_root),
+    ) as api:
+        response = api.post(
+            f"{ROUTE}/video", data={"avatar_id": AVATAR_ID},
+            files={"audio_file": ("mixed.wav", b"mixed-wav", "audio/wav")},
+        )
+        assert response.status_code == 503
+        assert api.get(f"{ROUTE}/videos").json()["items"] == []
+        assert api.get("/exports/videos").json()["items"] == []
+        assert not (media_root / "videos" / VIDEO_ID).exists()
+        audio, = api.get(f"{ROUTE}/audios").json()["items"]
+        assert api.get(audio["media_url"]).content == b"mixed-wav"
 
 
 @pytest.mark.parametrize(("default_source", "remote_query"), [("local", "?source=livetalk"), ("livetalk", "")])

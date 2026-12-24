@@ -7,23 +7,23 @@ from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Literal
+from typing import BinaryIO, Literal
 from uuid import UUID, uuid4
 import wave
 
 import anyio
 import httpx
-from fastapi import APIRouter, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 
 from apps.api.database.livetalk.catalog import read_catalog
-from apps.api.database.livetalk.models import FrameSequence
-from apps.api.services.livetalk_media import local_media_path, make_poster, video_info
+from apps.api.database.livetalk.models import Audio, FrameSequence, Video
+from apps.api.services.livetalk_media import local_media_path, make_poster, save_local_media, video_info
 from opentalking.core.config import OfflineVideoCatalogSource, Settings
-from opentalking.export_store import PROJECT_MEDIA_KEY, create_video_export_from_file
+from opentalking.export_store import PROJECT_MEDIA_KEY, create_video_export_from_file, delete_video_export
 from opentalking.providers.synthesis.omnirt import auth_headers
 
 logger = logging.getLogger(__name__)
@@ -278,6 +278,62 @@ def _media_file_response(path: Path | None) -> FileResponse:
     if path is None:
         raise HTTPException(status_code=404, detail="本地素材文件不可用。")
     return FileResponse(path, headers={"X-Content-Type-Options": "nosniff"})
+
+
+@router.get("/audios")
+def list_local_audios(request: Request, limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0)):
+    with _local_catalog(request) as catalog:
+        return {"items": [
+            {
+                "id": audio.id,
+                "model_name": audio.model_name,
+                "message": audio.message,
+                "voice_id": audio.voice_id,
+                "emotion_id": audio.emotion_id,
+                "duration_factor": audio.duration_factor,
+                "emo_alpha": audio.emo_alpha,
+                "process_status": audio.process_status,
+                "created_time": audio.created_time,
+                "media_url": _asset_url(f"audios/{audio.id}/media", None) if audio.audio_file else None,
+            }
+            for audio in catalog.audios(limit=limit, offset=offset)
+        ]}
+
+
+@router.get("/audios/{audio_id}/media", response_model=None)
+def get_local_audio_media(request: Request, audio_id: UUID):
+    with _local_catalog(request) as catalog:
+        audio = catalog.audio(audio_id)
+        path = local_media_path(_media_root(request), audio.audio_file, "audio") if audio else None
+    return _media_file_response(path)
+
+
+@router.get("/videos")
+def list_local_videos(request: Request, limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0)):
+    with _local_catalog(request) as catalog:
+        return {"items": [
+            {
+                "id": video.id,
+                "avatar_id": video.avatar_id,
+                "audio_id": video.audio_file_id,
+                "model_name": video.model_name,
+                "video_format": video.video_format,
+                "video_script": video.video_script,
+                "timeline": video.timeline,
+                "process_status": video.process_status,
+                "created_time": video.created_time,
+                "media_url": _asset_url(f"videos/{video.id}/media", None) if video.video_file else None,
+            }
+            for video in catalog.videos(limit=limit, offset=offset)
+        ]}
+
+
+@router.get("/videos/{video_id}/media", response_model=None)
+def get_local_video_media(request: Request, video_id: UUID):
+    with _local_catalog(request) as catalog:
+        video = catalog.video(video_id)
+        path = local_media_path(_media_root(request), video.video_file, "video") if video else None
+    return _media_file_response(path)
 
 
 def _poster_response(*sources: tuple[Path | None, bool]) -> Response:
@@ -597,6 +653,56 @@ def _parse_project(project_json: str, uploads: list[UploadFile], max_bytes: int)
     return project, {key: upload.file for key, upload in media.items()}
 
 
+def _save_local_record(request: Request, record: Audio | Video, content: BinaryIO) -> None:
+    try:
+        save_local_media(request.app.state.settings.livetalk_sqlite_path, _media_root(request), record, content)
+    except (OSError, SQLAlchemyError) as exc:
+        logger.warning("Unable to store local LiveTalk media", exc_info=True)
+        raise HTTPException(
+            status_code=503,
+            detail="无法写入本地素材，请检查 LiveTalk SQLite 和媒体目录的写入权限。",
+        ) from exc
+
+
+def _register_local_mix(
+    request: Request, avatar_id: str, avatar_name: str, voice: str, message: str, content: BinaryIO,
+) -> tuple[str, str]:
+    configured_avatar_id = request.app.state.settings.livetalk_avatar_ids.get(avatar_id)
+    try:
+        local_avatar_id = UUID(avatar_id)
+    except ValueError:
+        local_avatar_id = None
+    try:
+        voice_id = UUID(voice)
+    except ValueError:
+        voice_id = None
+
+    with _local_catalog(request) as catalog:
+        avatar = catalog.avatar(local_avatar_id) if local_avatar_id else None
+        if avatar is None and configured_avatar_id is not None:
+            avatar = catalog.avatar(configured_avatar_id)
+        if avatar is None and avatar_name.strip():
+            matching = [candidate for candidate in catalog.avatars() if candidate.name == avatar_name.strip()]
+            if len(matching) == 1:
+                avatar = matching[0]
+        if avatar is None:
+            raise HTTPException(status_code=400, detail="本地素材库中找不到可用的数字人形象。")
+        local_avatar_id = avatar.id
+        if voice_id is not None and catalog.timbre(voice_id) is None:
+            raise HTTPException(status_code=400, detail="本地素材库中找不到可用的音色。")
+
+    audio_id = uuid4()
+    _save_local_record(request, Audio(
+        id=audio_id, model_name="upload", message=message, voice_id=voice_id, process_status="success",
+    ), content)
+    return str(local_avatar_id), str(audio_id)
+
+
+def _register_local_video(request: Request, record: Video, path: Path) -> None:
+    with path.open("rb") as content:
+        _save_local_record(request, record, content)
+
+
 @router.post("/video")
 async def generate_video(
     request: Request,
@@ -612,6 +718,7 @@ async def generate_video(
     audio_file: UploadFile | None = File(None),
     project: str = Form(""),
     project_media: list[UploadFile] | None = File(None),
+    source: OfflineVideoCatalogSource | None = None,
 ):
     settings = request.app.state.settings
     available_models = _video_models(settings)
@@ -643,9 +750,20 @@ async def generate_video(
         video_create_url = "video/create"
         video_stream_url = "video/stream"
 
+    local_source = _catalog_source(request, source) == "local"
     async with AsyncExitStack() as stack:
-        client = await stack.enter_async_context(_client(settings))
-        live_avatar_id = await _resolve_avatar(client, settings, avatar_id, avatar_name)
+        if local_source:
+            live_avatar_id, audio_id = await run_in_threadpool(
+                _register_local_mix, request, avatar_id, avatar_name, voice, message, audio_file.file,
+            )
+        else:
+            client = await stack.enter_async_context(_client(settings))
+            live_avatar_id = await _resolve_avatar(client, settings, avatar_id, avatar_name)
+            filename = audio_file.filename or "audio.wav"
+            uploaded = _payload(await client.post("audio/upload", data={
+                "model_name": "upload", "message": message, "voice": voice,
+            }, files={"audio_file": (filename, audio_file.file, audio_file.content_type)}))
+            audio_id = _media_id(uploaded, "audio_file")
         if snapshot is not None:
             snapshot["avatar"] = {**snapshot["avatar"], "id": live_avatar_id}
             snapshot["title"] = title
@@ -654,11 +772,6 @@ async def generate_video(
             snapshot["output"]["format"] = vformat
             if fps is not None:
                 snapshot["output"]["fps"] = fps
-        filename = audio_file.filename or "audio.wav"
-        uploaded = _payload(await client.post("audio/upload", data={
-            "model_name": "upload", "message": message, "voice": voice,
-        }, files={"audio_file": (filename, audio_file.file, audio_file.content_type)}))
-        audio_id = _media_id(uploaded, "audio_file")
         video_request = {
             "avatar_id": live_avatar_id, "audio_id": audio_id, "model_name": model, "vformat": vformat,
         }
@@ -667,7 +780,12 @@ async def generate_video(
         if fps is not None:
             video_request["timeline"] = timeline
             video_request["fps"] = fps
-        render_client = await stack.enter_async_context(_omnirt_client(settings)) if use_omnirt else client
+        if use_omnirt:
+            render_client = await stack.enter_async_context(_omnirt_client(settings))
+        elif local_source:
+            render_client = await stack.enter_async_context(_client(settings))
+        else:
+            render_client = client
         service = "OmniRT" if use_omnirt else "LiveTalk"
         video = _payload(await render_client.post(video_create_url, json=video_request), service)
         video_id = _media_id(video, "video_file", service)
@@ -678,12 +796,28 @@ async def generate_video(
                 async with await anyio.open_file(path, "wb") as output:
                     async for chunk in _media_chunks(upstream, settings.export_max_bytes, service):
                         await output.write(chunk)
+            if path.stat().st_size == 0:
+                raise HTTPException(status_code=502, detail=f"{service} 返回了空视频。")
             duration = video.get("duration")
-            item = await run_in_threadpool(
-                create_video_export_from_file, settings.exports_dir, source=path,
-                mime_type=VIDEO_FORMAT_MIME_TYPES[vformat],
-                kind="video_creation", title=title, duration_sec=duration if isinstance(duration, (int, float)) else None,
-                session_id=None, avatar_id=live_avatar_id if snapshot is not None else avatar_id,
-                model=model, max_bytes=settings.export_max_bytes, project=snapshot, project_media=media_files,
-            )
-    return {**item, "download_url": f"/exports/videos/{item['id']}/download"}
+            with anyio.CancelScope(shield=True):
+                item = await run_in_threadpool(
+                    create_video_export_from_file, settings.exports_dir, source=path,
+                    mime_type=VIDEO_FORMAT_MIME_TYPES[vformat],
+                    kind="video_creation", title=title, duration_sec=duration if isinstance(duration, (int, float)) else None,
+                    session_id=None, avatar_id=live_avatar_id if local_source or snapshot is not None else avatar_id,
+                    model=model, max_bytes=settings.export_max_bytes, project=snapshot, project_media=media_files,
+                )
+                if local_source and use_omnirt:
+                    try:
+                        await run_in_threadpool(_register_local_video, request, Video(
+                            id=UUID(video_id), avatar_id=UUID(live_avatar_id), audio_file_id=UUID(audio_id),
+                            model_name=model, video_format=vformat, video_script=vscript, timeline=timeline,
+                            process_status="success",
+                        ), path)
+                    except (HTTPException, OSError):
+                        await run_in_threadpool(delete_video_export, settings.exports_dir, item["id"])
+                        raise
+    result = {**item, "download_url": f"/exports/videos/{item['id']}/download"}
+    if local_source:
+        result.update(audio_id=audio_id, video_id=video_id)
+    return result

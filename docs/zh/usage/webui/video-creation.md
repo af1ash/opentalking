@@ -21,7 +21,7 @@ OPENTALKING_LIVETALK_BASE_URL=http://127.0.0.1:18000
 
 离线视频制作默认由 LiveTalk 生成配音和口型视频。旧客户端提交 OpenTalking 形象 ID 时，可通过 `OPENTALKING_LIVETALK_AVATAR_IDS` 配置映射，或按唯一同名匹配。
 
-LiveTalk 口型视频支持 MuseTalk 和 LatentSync，并保存到 OpenTalking 资产库。提交成片时，LiveTalk 服务需包含 `POST /digital-human/api/audio/upload`。参考视频、QuickTalk 双人对话和 RTMPS 发布沿用 OpenTalking 的对应接口。音色旁的播放按钮使用当前素材来源提供的样本。文本卡片的试听和生成使用配音接口。
+LiveTalk 口型视频支持 MuseTalk 和 LatentSync，并保存到 OpenTalking 资产库。选用本地素材时，OpenTalking 将混音写入 SQLite 和媒体目录，LiveTalk 渲染服务需读取同一套数据。选用 LiveTalk 素材时，OpenTalking 通过 `POST /digital-human/api/audio/upload` 上传混音。参考视频、QuickTalk 双人对话和 RTMPS 发布沿用 OpenTalking 的对应接口。音色旁的播放按钮使用当前素材来源提供的样本。文本卡片的试听和生成使用配音接口。
 
 
 要将两种生成任务切换到 OmniRT，在 **OpenTalking API 服务**的 `.env` 中设置以下变量并重启服务。
@@ -35,7 +35,7 @@ OPENTALKING_OFFLINE_VIDEO_OMNIRT_ENDPOINT=http://127.0.0.1:9000
 # OMNIRT_API_KEY=
 ```
 
-离线专用地址优先于 `OMNIRT_ENDPOINT`。使用 `--mock` 或本地实时模型启动时，离线生成仍可读取 `.env` 中的 OmniRT 地址。OmniRT 模式下，配音使用 IndexTTS，成片使用 LatentSync。时间线混音仍上传到 LiveTalk 以取得 `audio_id`，因此两个 OmniRT 进程都需能读取同一套 LiveTalk SQLite 和媒体目录（`OMNIRT_LIVETALK_SQLITE_PATH`、`OMNIRT_LIVETALK_MEDIA_ROOT`）。用于成片的动作素材需在 LiveTalk 中登记。需要调整语速时，IndexTTS 服务须加载 2.5。把 `OPENTALKING_OFFLINE_VIDEO_BACKEND` 改回 `livetalk` 即可恢复旧流程，包括 MuseTalk。
+离线专用地址优先于 `OMNIRT_ENDPOINT`。使用 `--mock` 或本地实时模型启动时，离线生成仍可读取 `.env` 中的 OmniRT 地址。OmniRT 模式下，配音使用 IndexTTS，成片使用 LatentSync。两个 OmniRT 进程通过 `OMNIRT_LIVETALK_SQLITE_PATH` 和 `OMNIRT_LIVETALK_MEDIA_ROOT` 读取对应素材库。使用本地素材时，OpenTalking 需要对这套 SQLite 和媒体目录有写权限，以保存混音和成片。需要调整语速时，IndexTTS 服务须加载 2.5。将 `OPENTALKING_OFFLINE_VIDEO_BACKEND` 设为 `livetalk` 可使用 LiveTalk 的 MuseTalk 和 LatentSync。
 
 打开顶部的「离线视频制作」，选择数字人形象。点击「形象动作素材」中的动作名称，片段会依次追加到目标视频轨。也可以导入本地动作视频。
 

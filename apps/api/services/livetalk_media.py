@@ -5,10 +5,43 @@ from io import BytesIO
 from itertools import islice
 from mimetypes import guess_type
 from pathlib import Path
-from typing import NamedTuple
+from shutil import copyfileobj
+from typing import BinaryIO, NamedTuple
 
 import av
 from PIL import Image, ImageOps
+from sqlalchemy.orm import Session
+
+from apps.api.database.livetalk import create_livetalk_engine
+from apps.api.database.livetalk.models import Audio, Video
+
+
+def save_local_media(database: str | Path, root: Path, record: Audio | Video, content: BinaryIO) -> None:
+    root = root.resolve()
+    if isinstance(record, Audio):
+        reference = Path("audios", str(record.id), "mixed.wav")
+        record.audio_file = reference.as_posix()
+    else:
+        reference = Path("videos", str(record.id), f"rendered.{record.video_format}")
+        record.video_file = reference.as_posix()
+
+    target = root / reference
+    if not target.resolve().is_relative_to(root):
+        raise OSError("LiveTalk media path is outside its configured root.")
+    engine = create_livetalk_engine(database)
+    try:
+        target.parent.mkdir(parents=True, exist_ok=False)
+        try:
+            with target.open("xb") as output:
+                copyfileobj(content, output, length=1024 * 1024)
+            with Session(engine) as session, session.begin():
+                session.add(record)
+        except BaseException:
+            target.unlink(missing_ok=True)
+            target.parent.rmdir()
+            raise
+    finally:
+        engine.dispose()
 
 
 def local_media_path(root: Path, reference: str | None, *media_kinds: str) -> Path | None:

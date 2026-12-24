@@ -53,6 +53,10 @@ multipart 上传（`multipart/form-data`）。
 
 `POST /offline-video/livetalk/video` 接收 multipart 表单中的 WAV 文件 `audio_file`、时间线 JSON 字符串 `timeline` 和可选的动作脚本数组字符串 `vscript`。OpenTalking 将两个文本字段独立转发给配置的渲染后端。默认调用 LiveTalk 的 `POST /digital-human/api/video/create`。设置 `OPENTALKING_OFFLINE_VIDEO_BACKEND=omnirt` 后，调用 OmniRT 的 `POST /v1/audio2video/latentsync`，有时间线时以 `timeline` 为准。
 
+成片请求也接受 `?source=local` 或 `?source=livetalk`，省略时沿用素材来源配置。`local` 将 WAV 存到媒体目录，并直接写入 `digital_human_audio` 后把 `audio_id` 发给渲染后端。使用 OmniRT 渲染时，OpenTalking 将成片也写入 `digital_human_video` 并关联混音。使用 LiveTalk 渲染时，视频记录由 LiveTalk 写入。两种情况下，渲染后端都需使用和 OpenTalking 相同的 SQLite 与媒体目录。`livetalk` 通过 LiveTalk 的 `POST /digital-human/api/audio/upload` 注册混音。
+
+`GET /offline-video/livetalk/audios` 和 `GET /offline-video/livetalk/videos` 从配置的 SQLite 列出状态正常的记录，按创建时间倒序，支持 `limit` 和 `offset`。返回的 `media_url` 指向本地媒体接口，可用于播放和范围读取。用 `source=local` 生成的成片会在响应中提供 `audio_id` 和 `video_id`，可通过这两个 UUID 访问 `/audios/{audio_id}/media` 和 `/videos/{video_id}/media`。
+
 表单字段 `vformat` 接受 `mov`、`mkv` 或 `mp4`，默认 `mp4`。OpenTalking 将它作为 `vformat` 转发给渲染服务，并按所选格式保存和下载成片。
 
 时间线对象包含 `version: 1`、`time_unit: "seconds"`、帧率 `fps`、总时长 `duration` 和有序片段数组 `clips`。`fps` 支持 24、30 和 50，默认 24，并用作导出帧率。

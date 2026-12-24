@@ -54,6 +54,10 @@ Transparent action posters send `X-Preview-Alpha-Mode: straight`. Both the poste
 
 `POST /offline-video/livetalk/video` accepts a multipart form with the WAV file as `audio_file`, the timeline JSON string as `timeline`, and an optional motion-script array string as `vscript`. OpenTalking forwards the two text fields separately to the configured renderer. It uses LiveTalk's `POST /digital-human/api/video/create` by default. With `OPENTALKING_OFFLINE_VIDEO_BACKEND=omnirt`, it calls OmniRT's `POST /v1/audio2video/latentsync`, where `timeline` takes precedence.
 
+Video creation also accepts `?source=local` or `?source=livetalk` and defaults to the configured catalog source. With `local`, OpenTalking saves the WAV under the media root, inserts it into `digital_human_audio`, and sends its `audio_id` to the renderer. OpenTalking stores a completed OmniRT render in `digital_human_video` and links it to the mix. LiveTalk records its own renders. In both cases the renderer needs access to the same SQLite database and media root as OpenTalking. The `livetalk` source registers the mix through LiveTalk's `POST /digital-human/api/audio/upload`.
+
+`GET /offline-video/livetalk/audios` and `GET /offline-video/livetalk/videos` list active records from SQLite, newest first, with `limit` and `offset` pagination. The returned `media_url` points to the local file and supports HTTP Range requests. Exports created with `source=local` return the `audio_id` and `video_id` for `/audios/{audio_id}/media` and `/videos/{video_id}/media`.
+
 The `vformat` form field accepts `mov`, `mkv`, or `mp4`, with `mp4` as the default. OpenTalking forwards `vformat` to the renderer and uses the selected format for saved exports and downloads.
 
 The timeline object contains `version: 1`, `time_unit: "seconds"`, the frame rate `fps`, the total `duration`, and the ordered `clips` array. The supported rates are 24, 30, and 50 fps, with 24 fps as the default. LiveTalk uses this value when exporting the video.
