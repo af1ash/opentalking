@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { HIDDEN_STUDIO_MODULES } from "../components/TopBar";
 
 const avatarPreviewUrl = new URL(
   "../../../../examples/avatars/anchor/preview.png",
@@ -339,10 +340,10 @@ function ExportsPanel() {
           </div>
         </div>
       ))}
-      <button className="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-cyan-300 bg-cyan-50 py-3 text-sm font-semibold text-cyan-700 hover:bg-cyan-100">
+      {!HIDDEN_STUDIO_MODULES.has("videoCreation") && <button className="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-cyan-300 bg-cyan-50 py-3 text-sm font-semibold text-cyan-700 hover:bg-cyan-100">
         <Icon name="play" />
         新建视频创作任务
-      </button>
+      </button>}
     </div>
   );
 }
@@ -375,11 +376,13 @@ function Header() {
       </div>
 
       <nav className="hidden items-center gap-1 rounded-lg bg-slate-100 p-1 md:flex">
-        {["实时对话", "视频创作", "资产库", "运行监控"].map((item, index) => (
+        {([
+          ["realtime", "实时对话"], ["videoCreation", "视频创作"], ["assetLibrary", "资产库"], ["runtimeMonitor", "运行监控"],
+        ] as const).filter(([id]) => !HIDDEN_STUDIO_MODULES.has(id)).map(([id, item]) => (
           <button
-            key={item}
+            key={id}
             className={`rounded-md px-3 py-1.5 text-xs font-medium ${
-              index === 0 ? "bg-white text-cyan-700 shadow-sm" : "text-slate-500 hover:text-slate-800"
+              id === "realtime" ? "bg-white text-cyan-700 shadow-sm" : "text-slate-500 hover:text-slate-800"
             }`}
           >
             {item}

@@ -137,6 +137,19 @@ test("snapping aligns starts and ends to playhead and neighbors only in the targ
   near(snapStart(clip, 19.9, [clip], 20, 0, 0.2), 20);
 });
 
+test("switching avatars clears both video tracks and keeps audio edits through undo and redo", () => {
+  const audio: TimelineClip = { ...clip, id: "audio", kind: "audio", track: 2, origin: "local_file" };
+  const second = { ...clip, id: "second", track: 1 };
+  const state = timelineReducer({
+    past: [[], [audio], [audio, clip]],
+    present: [audio, clip, second],
+    future: [[audio, second], [{ ...audio, start: 8 }, second]],
+  }, { type: "clearVideoTracks" });
+  assert.deepEqual(state.present, [audio]);
+  assert.deepEqual(timelineReducer(state, { type: "undo" }).present, []);
+  assert.deepEqual(timelineReducer(state, { type: "redo" }).present, [{ ...audio, start: 8 }]);
+});
+
 test("a drag commits one history step; cancel/no-op preserves redo; new edits clear redo", () => {
   let state = timelineReducer(emptyHistory, { type: "edit", update: () => [clip] });
   const before = state.present;

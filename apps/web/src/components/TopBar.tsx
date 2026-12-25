@@ -31,6 +31,10 @@ export type FlashtalkRecordPhase = "idle" | "recording" | "stopped";
 export type StudioWorkflow = "realtime" | "videoCreation" | "videoTimeline" | "videoClone" | "assetLibrary" | "streaming" | "runtimeConfig";
 export type ConversationViewMode = "studio" | "immersive";
 
+export const HIDDEN_STUDIO_MODULES = new Set<StudioWorkflow | "runtimeMonitor">([
+  "videoCreation", "videoClone", "streaming", "runtimeMonitor",
+]);
+
 const WORKFLOW_OPTIONS = [
   ["realtime", "实时对话"],
   ["videoCreation", "视频创作"],
@@ -39,6 +43,8 @@ const WORKFLOW_OPTIONS = [
   ["assetLibrary", "资产库"],
   ["streaming", "流媒体"],
 ] as const;
+
+const visibleWorkflows = WORKFLOW_OPTIONS.filter(([id]) => !HIDDEN_STUDIO_MODULES.has(id));
 
 interface TopBarProps {
   connection: ConnectionStatus;
@@ -115,7 +121,7 @@ export function TopBar({
         }
         aria-label="工作台模块"
       >
-        {WORKFLOW_OPTIONS.map(([id, label]) => {
+        {visibleWorkflows.map(([id, label]) => {
           const active = workflow === id;
           return (
             <button
@@ -132,14 +138,14 @@ export function TopBar({
             </button>
           );
         })}
-        <button
+        {!HIDDEN_STUDIO_MODULES.has("runtimeMonitor") && <button
           type="button"
           className="rounded-md px-3 py-1.5 text-xs font-medium text-slate-500 transition hover:bg-white/70 hover:text-slate-700"
           title="运行监控规划中"
           onClick={() => onInactiveModuleClick?.("运行监控")}
         >
           运行监控
-        </button>
+        </button>}
       </nav>
 
       <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5 sm:gap-2">
@@ -149,7 +155,7 @@ export function TopBar({
           className="h-8 min-w-0 max-w-[7.5rem] rounded-lg border border-slate-200 bg-white px-1.5 text-[11px] font-semibold text-slate-600 lg:hidden"
           aria-label="切换工作台模块"
         >
-          {WORKFLOW_OPTIONS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          {visibleWorkflows.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
           <option value="runtimeConfig">API 配置</option>
         </select>
         {workflow === "realtime" ? (

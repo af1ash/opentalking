@@ -13,6 +13,8 @@ export type TimelineEditor = {
   addBlob: (blob: Blob, name: string, kind: TimelineSource["kind"]) => void;
   setNarration: (segments: NarrationAudio[]) => Promise<void>;
   getProjectTimeline: () => EditableTimeline;
+  hasVideoActions: () => boolean;
+  clearVideoTracks: () => void;
   removeNarration: (id: string) => void;
   pause: () => void;
 };
@@ -111,6 +113,8 @@ export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTim
   const canvas = useRef<HTMLDivElement>(null);
   const media = useRef(new Map<string, HTMLMediaElement>());
   const session = useRef<AbortController | null>(null);
+  const videoLoads = useRef(new AbortController());
+  const pendingVideos = useRef(0);
   const urls = useRef(new Set<string>());
   const queue = useRef(Promise.resolve());
   const clock = useRef({ time: 0, now: 0 });
@@ -118,27 +122,33 @@ export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTim
   useEffect(() => {
     const controller = new AbortController();
     session.current = controller;
+    videoLoads.current = new AbortController();
     return () => {
       controller.abort();
+      videoLoads.current.abort();
       urls.current.forEach(url => URL.revokeObjectURL(url));
       urls.current.clear();
     };
   }, []);
 
   const append = useCallback((source: TimelineSource, imported = false) => {
-    const signal = session.current?.signal;
-    if (!signal || signal.aborted) return false;
+    const sessionSignal = session.current?.signal;
+    if (!sessionSignal || sessionSignal.aborted) return false;
+    const isVideo = source.kind === "video";
+    const signal = isVideo ? videoLoads.current.signal : sessionSignal;
+    if (signal.aborted) return false;
     const lane = source.kind === "audio" ? 2 : track;
     if (locked.includes(lane)) {
       setError("目标轨道已锁定，请解锁后再添加素材。");
       return false;
     }
+    if (isVideo) pendingVideos.current++;
     setPending(count => count + 1);
     setError("");
     // Resolve metadata in selection order so a short file cannot overtake an earlier action.
     queue.current = queue.current.then(async () => {
-      if (signal.aborted) return;
       try {
+        if (signal.aborted) return;
         const length = await readDuration(source, signal);
         if (signal.aborted) return;
         const id = newClipId();
@@ -156,7 +166,14 @@ export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTim
           urls.current.delete(source.url);
         }
       } finally {
-        if (!signal.aborted) setPending(count => count - 1);
+        if (signal.aborted && imported) {
+          URL.revokeObjectURL(source.url);
+          urls.current.delete(source.url);
+        }
+        if (!sessionSignal.aborted) {
+          if (isVideo) pendingVideos.current--;
+          setPending(count => count - 1);
+        }
       }
     });
     return true;
@@ -237,6 +254,13 @@ export const VideoTimeline = forwardRef<TimelineEditor, Props>(function VideoTim
   useImperativeHandle(ref, () => ({
     add: append, addBlob, setNarration,
     getProjectTimeline: () => ({ clips, imports, track, locked }),
+    hasVideoActions: () => pendingVideos.current > 0 || clips.some((clip) => clip.kind === "video"),
+    clearVideoTracks: () => {
+      videoLoads.current.abort();
+      videoLoads.current = new AbortController();
+      setPlaying(false);
+      dispatch({ type: "clearVideoTracks" });
+    },
     removeNarration: (id) => {
       if (lockedTracks.current.includes(2) && clips.some((clip) => clip.narrationId === id)) {
         throw new Error("配音音轨已锁定，请先解锁。");

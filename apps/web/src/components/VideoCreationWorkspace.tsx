@@ -512,6 +512,8 @@ export function VideoCreationWorkspace({
   const [assetTab, setAssetTab] = useState<"avatars" | "composition">("avatars");
   const assetTabsId = useId();
   const timeline = useRef<TimelineEditor>(null);
+  const switchAvatarDialog = useRef<HTMLDialogElement>(null);
+  const nextAvatarId = useRef("");
   useEffect(() => {
     if (!avatarPickerOpen) return;
     const close = (event: KeyboardEvent) => { if (event.key === "Escape") setAvatarPickerOpen(false); };
@@ -2117,6 +2119,27 @@ export function VideoCreationWorkspace({
   );
 
   if (timelineMode) {
+    function switchAvatar(id: string) {
+      if (liveTalkAvatar) timeline.current?.clearVideoTracks();
+      setRestoredComposition(undefined);
+      setLiveTalkAvatarId(id);
+    }
+
+    function requestAvatarSwitch(id: string) {
+      if (id === liveTalkAvatar?.id) return;
+      if (liveTalkAvatar && timeline.current?.hasVideoActions()) {
+        nextAvatarId.current = id;
+        switchAvatarDialog.current?.showModal();
+        return;
+      }
+      switchAvatar(id);
+    }
+
+    function cancelAvatarSwitch() {
+      switchAvatarDialog.current?.close();
+      onNotify?.("未清空动作通道，不能切换形象。", "info");
+    }
+
     const avatarCatalog = liveTalkAvatar && !liveTalkAvatars.includes(liveTalkAvatar)
       ? [liveTalkAvatar, ...liveTalkAvatars] : liveTalkAvatars;
     const featuredAvatars = avatarCatalog.slice(0, 3);
@@ -2200,10 +2223,7 @@ export function VideoCreationWorkspace({
               {!liveTalkAvatarsLoading && !liveTalkAvatarError && !liveTalkAvatars.length && <p className="text-xs text-slate-500">LiveTalk 暂无可用形象。</p>}
               <div className="timeline-avatar-grid">
                 {currentAvatars.map((avatar) => <button type="button" key={avatar.id} className="timeline-avatar"
-                  aria-pressed={avatar.id === liveTalkAvatar?.id} onClick={() => {
-                    if (avatar.id !== liveTalkAvatar?.id) setRestoredComposition(undefined);
-                    setLiveTalkAvatarId(avatar.id);
-                  }}>
+                  aria-pressed={avatar.id === liveTalkAvatar?.id} onClick={() => requestAvatarSwitch(avatar.id)}>
                   <MediaPoster url={avatar.poster_url} />
                   <span className="block truncate">{avatar.name ?? avatar.id}</span>
                   {avatar.id === liveTalkAvatar?.id && <span className="timeline-avatar-check" aria-hidden="true">✓</span>}
@@ -2221,6 +2241,21 @@ export function VideoCreationWorkspace({
           </div>
         </section>}
       />
+      <dialog ref={switchAvatarDialog} aria-labelledby={`${assetTabsId}-switch-title`}
+        className="w-[min(90vw,24rem)] rounded-xl bg-white p-5 text-slate-900 shadow-xl backdrop:bg-slate-950/40"
+        onCancel={(event) => { event.preventDefault(); cancelAvatarSwitch(); }}>
+        <h2 id={`${assetTabsId}-switch-title`} className="text-base font-semibold">切换数字人形象</h2>
+        <p className="mt-3 text-sm leading-6 text-slate-600">
+          是否清空两条视频轨道上的动作并切换形象？音频轨道会保留。
+        </p>
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" className="timeline-button" onClick={cancelAvatarSwitch}>否，保留当前形象</button>
+          <button type="button" className="timeline-primary" onClick={() => {
+            switchAvatarDialog.current?.close();
+            switchAvatar(nextAvatarId.current);
+          }}>是，清空并切换</button>
+        </div>
+      </dialog>
       {cloneDrawer}
     </>;
   }

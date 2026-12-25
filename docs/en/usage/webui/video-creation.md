@@ -39,7 +39,7 @@ Open the Offline Video Production workspace (“离线视频制作”) and selec
 
 Enter narration, select a voice, and click “生成口播并加入音轨” to append the generated speech to the audio track. Click “播放时间线” to preview the actions and narration together. Drag the playhead to seek or move clips to align an action with a spoken phrase. Action videos play muted.
 
-The arrangement lasts for the current editing session. Switching avatars or leaving the timeline workspace clears the tracks.
+The arrangement lasts for the current editing session. If either video track contains clips, switching avatars requires confirmation. Choose No to keep the current avatar and clips, or Yes to clear both video tracks and switch while keeping the audio track.
 
 ## When to Use It
 
@@ -155,7 +155,7 @@ The timeline has two video tracks and one audio track. Clips append sequentially
 
 Click the ruler or an empty lane to seek, then select a clip and click Split or press `S`. Split clips preserve continuous source timing, including after trimming or speed changes. Zoom with the slider; snapping aligns moving clips to the playhead and same-track boundaries. Hold Shift while dragging to disable snapping temporarily.
 
-Use the selector to the left of the ruler to choose 24, 30, or 50 fps. The default is 24 fps. The selection sets the editing step and export frame rate while preserving existing clip times. Undo/redo records each drag as one edit. Arrow keys move the selected clip by one frame. Shift+Arrow moves it by one second. Delete removes it. Ctrl/⌘ Z undoes and Ctrl/⌘ Shift Z redoes. You can also edit the selected clip's start time numerically. Video 2 covers Video 1 during overlaps. Video source audio is muted, and the audio track plays independently. Switching avatars clears the sequence and selected assets. **Generate and Save** sends the current timeline snapshot as [`timeline`](../../docs/api/index.md#offline-video-timeline) alongside the mixed audio. The output remains a lip-sync video driven by the audio track. Media formats must be supported by the browser.
+Use the selector to the left of the ruler to choose 24, 30, or 50 fps. The default is 24 fps. The selection sets the editing step and export frame rate while preserving existing clip times. Undo/redo records each drag as one edit. Arrow keys move the selected clip by one frame. Shift+Arrow moves it by one second. Delete removes it. Ctrl/⌘ Z undoes and Ctrl/⌘ Shift Z redoes. You can also edit the selected clip's start time numerically. Video 2 covers Video 1 during overlaps. Video source audio is muted, and the audio track plays independently. Switching avatars with video clips on the timeline requires confirmation to clear both video tracks. The audio track is preserved. **Generate and Save** sends the current timeline snapshot as [`timeline`](../../docs/api/index.md#offline-video-timeline) alongside the mixed audio. The output remains a lip-sync video driven by the audio track. Media formats must be supported by the browser.
 
 With the `livetalk` catalog source, avatars come from LiveTalk's `GET /digital-human/api/avatar/retrieve`. Actions come from `GET /digital-human/api/framesequence/retrieve?avatar_id=<UUID>&isstatic=false`. Cards display still images and load action video on demand when clicked. Adding an action uses its catalog duration when available and reads video metadata if needed. OpenTalking proxies the images and videos.
 

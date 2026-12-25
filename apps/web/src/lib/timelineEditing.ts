@@ -167,6 +167,7 @@ export function snapStart(clip: TimelineClip, start: number, clips: TimelineClip
 
 export type TimelineHistory = { past: TimelineClip[][]; present: TimelineClip[]; future: TimelineClip[][] };
 export type TimelineAction =
+  | { type: "clearVideoTracks" }
   | { type: "edit"; update: (clips: TimelineClip[]) => TimelineClip[] }
   | { type: "preview"; clips: TimelineClip[] }
   | { type: "commit"; before: TimelineClip[]; after: TimelineClip[] }
@@ -174,6 +175,24 @@ export type TimelineAction =
   | { type: "redo" };
 export const emptyHistory: TimelineHistory = { past: [], present: [], future: [] };
 export function timelineReducer(state: TimelineHistory, action: TimelineAction): TimelineHistory {
+  if (action.type === "clearVideoTracks") {
+    // Undo and redo must never bring back actions belonging to the previous avatar.
+    const audioOnly = (clips: TimelineClip[]) => clips.filter((clip) => clip.kind === "audio");
+    const present = audioOnly(state.present);
+    const keepAudioEdits = (steps: TimelineClip[][]) => {
+      let previous = present;
+      return steps.map(audioOnly).filter((clips) => {
+        if (clips.length === previous.length && clips.every((clip, index) => clip === previous[index])) return false;
+        previous = clips;
+        return true;
+      });
+    };
+    return {
+      present,
+      past: keepAudioEdits([...state.past].reverse()).reverse(),
+      future: keepAudioEdits(state.future),
+    };
+  }
   if (action.type === "preview") return { ...state, present: action.clips };
   if (action.type === "undo") {
     const previous = state.past.at(-1);
