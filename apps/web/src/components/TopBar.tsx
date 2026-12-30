@@ -32,7 +32,7 @@ export type StudioWorkflow = "realtime" | "videoCreation" | "videoTimeline" | "v
 export type ConversationViewMode = "studio" | "immersive";
 
 export const HIDDEN_STUDIO_MODULES = new Set<StudioWorkflow | "runtimeMonitor">([
-  "videoCreation", "videoClone", "streaming", "runtimeMonitor",
+  "videoCreation", "streaming", "runtimeMonitor",
 ]);
 
 const WORKFLOW_OPTIONS = [
