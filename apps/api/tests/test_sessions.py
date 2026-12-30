@@ -52,7 +52,7 @@ def test_normalize_voice_for_speak_keeps_indextts_voice_ids(tts_provider: str) -
 
 @pytest.mark.parametrize(
     "model",
-    ["fasterliveportrait", "quicktalk", "musetalk", "wav2lip"],
+    ["fasterliveportrait", "quicktalk", "musetalk", "wav2lip", "ditto_talkhead"],
 )
 def test_audio_renderer_models_are_flashtalk_compatible_for_audio_upload(model: str) -> None:
     assert sessions_routes._is_flashtalk_compatible_model(model) is True
@@ -449,7 +449,7 @@ def test_create_session_passes_fasterliveportrait_config_to_task(
 
 @pytest.mark.parametrize(
     "model",
-    ["flashtalk", "flashhead", "fasterliveportrait", "quicktalk", "musetalk", "wav2lip"],
+    ["flashtalk", "flashhead", "fasterliveportrait", "quicktalk", "musetalk", "wav2lip", "ditto_talkhead"],
 )
 def test_create_session_passes_agent_config_to_service_for_audio_renderer_models(
     monkeypatch: pytest.MonkeyPatch,

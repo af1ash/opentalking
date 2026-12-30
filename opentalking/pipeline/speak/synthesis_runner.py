@@ -1953,7 +1953,7 @@ class FlashTalkRunner:
             max_frames = max(target, _env_int("FLP_PLAYBACK_MAX_QUEUE_FRAMES", 24))
             max_wait_ms = max(0.0, _env_float("FLP_PLAYBACK_MAX_WAIT_MS", 900.0))
             return (target, max_frames, max_wait_ms)
-        if model_type in {"quicktalk", "wav2lip"}:
+        if model_type in {"quicktalk", "wav2lip", "ditto_talkhead"}:
             target = max(0, _env_int("AUDIO2VIDEO_PLAYBACK_TARGET_QUEUE_FRAMES", 8))
             max_frames = max(target, _env_int("AUDIO2VIDEO_PLAYBACK_MAX_QUEUE_FRAMES", 32))
             max_wait_ms = max(0.0, _env_float("AUDIO2VIDEO_PLAYBACK_MAX_WAIT_MS", 1200.0))

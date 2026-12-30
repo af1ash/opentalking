@@ -4,6 +4,7 @@ const MODEL_LABELS: Record<string, string> = {
   flashtalk: "FlashTalk",
   mock: "轻量模式",
   feathertalk: "FeatherTalk",
+  ditto_talkhead: "Ditto",
   musetalk: "MuseTalk",
   quicktalk: "QuickTalk",
   latentsync: "LatentSync",

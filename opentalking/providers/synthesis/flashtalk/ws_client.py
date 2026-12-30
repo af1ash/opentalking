@@ -91,7 +91,7 @@ class FlashTalkWSClient:
     @staticmethod
     def _infer_backend_name(ws_url: str) -> str:
         suffix = ws_url.rstrip("/").rsplit("/", 1)[-1].strip().lower()
-        if suffix in {"flashtalk", "musetalk", "wav2lip", "flashhead", "mock"}:
+        if suffix in {"flashtalk", "musetalk", "wav2lip", "flashhead", "mock", "ditto_talkhead"}:
             return suffix
         return "audio2video"
 

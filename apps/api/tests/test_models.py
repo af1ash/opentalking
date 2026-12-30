@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -56,6 +57,7 @@ def test_models_route_lists_all_models_with_connection_status_without_omnirt(mon
         "flashhead",
         "quicktalk",
         "feathertalk",
+        "ditto_talkhead",
     ]
     statuses = {item["id"]: item for item in payload["statuses"]}
     assert statuses["mock"]["backend"] == "mock"
@@ -385,18 +387,19 @@ async def test_omnirt_status_falls_back_to_legacy_avatar_models_path(monkeypatch
     assert calls == ["/v1/audio2video/models", "/v1/avatar/models"]
 
 
-def test_models_route_reports_feathertalk_omnirt_status(monkeypatch):
+@pytest.mark.parametrize("model", ["feathertalk", "ditto_talkhead"])
+def test_models_route_reports_realtime_omnirt_status(monkeypatch, model):
     async def models(_settings):
-        return {'feathertalk'}
+        return {model}
     monkeypatch.setattr('opentalking.providers.synthesis.availability._fetch_omnirt_audio2video_models', models)
-    monkeypatch.delenv('OPENTALKING_FEATHERTALK_BACKEND', raising=False)
+    monkeypatch.delenv(f'OPENTALKING_{model.upper()}_BACKEND', raising=False)
     clear_model_config_cache()
     app = FastAPI()
-    app.state.settings = SimpleNamespace(omnirt_endpoint='http://inference:9000', default_model='feathertalk')
+    app.state.settings = SimpleNamespace(omnirt_endpoint='http://inference:9000', default_model=model)
     app.include_router(models_routes.router)
     with TestClient(app) as client:
         payload = client.get('/models').json()
-    status = next(item for item in payload['statuses'] if item['id'] == 'feathertalk')
-    assert status == {'id': 'feathertalk', 'backend': 'omnirt', 'connected': True, 'reason': 'omnirt'}
-    assert payload['default_model'] == 'feathertalk'
+    status = next(item for item in payload['statuses'] if item['id'] == model)
+    assert status == {'id': model, 'backend': 'omnirt', 'connected': True, 'reason': 'omnirt'}
+    assert payload['default_model'] == model
     clear_model_config_cache()

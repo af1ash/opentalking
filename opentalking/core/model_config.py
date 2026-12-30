@@ -116,6 +116,7 @@ _DEFAULT_MODEL_BACKENDS: dict[str, str] = {
     "mock": "mock",
     "quicktalk": "omnirt",
     "feathertalk": "omnirt",
+    "ditto_talkhead": "omnirt",
     "flashhead": "direct_ws",
     "flashtalk": "omnirt",
     "fasterliveportrait": "omnirt",

@@ -16,12 +16,13 @@ from opentalking.providers.synthesis.flashtalk.ws_client import FlashTalkWSClien
 from opentalking.providers.synthesis.feathertalk.ws_client import FeatherTalkWSClient
 
 # All audio2video models behind OmniRT speak the FlashTalk-compatible WS
-# protocol. The same client class is registered under three keys; the runtime
+# protocol. The same client class is registered under multiple keys; the runtime
 # picks the right WS URL via resolve_synthesis_ws_url(model, settings).
 register("synthesis", "flashtalk")(FlashTalkWSClient)
 register("synthesis", "musetalk")(FlashTalkWSClient)
 register("synthesis", "wav2lip")(FlashTalkWSClient)
 register("synthesis", "quicktalk")(FlashTalkWSClient)
+register("synthesis", "ditto_talkhead")(FlashTalkWSClient)
 register("synthesis", "feathertalk")(FeatherTalkWSClient)
 register("synthesis", "fasterliveportrait")(FlashTalkWSClient)
 
@@ -40,6 +41,7 @@ SYNTHESIS_PROVIDERS = (
     "flashhead",
     "quicktalk",
     "feathertalk",
+    "ditto_talkhead",
 )
 
 # What the upstream backend can actually serve TODAY.
@@ -47,7 +49,7 @@ SYNTHESIS_PROVIDERS = (
 # FlashTalk-compatible routes for FlashTalk, MuseTalk, Wav2Lip, FasterLivePortrait,
 # and QuickTalk.
 SUPPORTED_MODELS = frozenset(
-    {"mock", "flashtalk", "musetalk", "wav2lip", "fasterliveportrait", "quicktalk", "feathertalk"}
+    {"mock", "flashtalk", "musetalk", "wav2lip", "fasterliveportrait", "quicktalk", "feathertalk", "ditto_talkhead"}
 )
 
 
